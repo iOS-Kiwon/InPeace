@@ -54,3 +54,10 @@ export function firstPersonGaze(map: PlaceMap, seat: Seat): Vec2 {
     z: seat.position.z + forward.z * along + right.z * across,
   };
 }
+
+// 기준 화면보다 좁은 화면에서는 세로 화각을 넓혀 좌우 화각을 기준 화면만큼 유지함
+export function firstPersonVerticalFov(aspect: number): number {
+  const keep = horizontalFov(NARROWEST_ASPECT) / 2;
+  const needed = (2 * Math.atan(Math.tan(keep) / aspect) * 180) / Math.PI;
+  return Math.max(FIRST_PERSON_FOV_DEGREES, needed);
+}

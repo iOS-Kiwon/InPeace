@@ -1,4 +1,11 @@
-import { Group, Mesh, MeshStandardMaterial, PlaneGeometry, type Object3D } from "three";
+import {
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  PlaneGeometry,
+  type Object3D,
+} from "three";
 import {
   rectOf,
   type Door,
@@ -14,6 +21,10 @@ export type PlaceView = {
   group: Group;
   background: number;
   setSeeThrough: (propIds: ReadonlySet<string>) => void;
+  // 캐릭터를 가리면 비치게 할 수 있는 소품 메시들. 가림 검사는 이것만 대상으로 함
+  seeThroughCandidates: Object3D[];
+  // 처음 비칠 때 셰이더를 그 자리에서 만들면 한 프레임이 길게 멈추므로, 비친 상태로 미리 한 번 만들어 둠
+  prewarm: (compile: () => void) => void;
   dispose: () => void;
 };
 
@@ -112,7 +123,8 @@ function buildCeiling(kit: ShapeKit, map: PlaceMap, group: Group) {
   const floor = span(map.floor);
   const plane = kit.track(new PlaneGeometry(floor.x + WALL_THICKNESS * 2, floor.z + WALL_THICKNESS * 2));
   plane.rotateX(Math.PI / 2);
-  const ceiling = new Mesh(plane, kit.material(PALETTE.ceiling));
+  // 아래를 향한 면은 조명을 거의 못 받아 어둡게 보이므로 조명과 상관없는 재질
+  const ceiling = new Mesh(plane, kit.track(new MeshBasicMaterial({ color: PALETTE.ceiling })));
   ceiling.position.set(floor.cx, WALL_HEIGHT.N, floor.cz);
   group.add(ceiling);
 }
@@ -208,7 +220,7 @@ const PROP_BUILDERS: Record<PropKind, PropBuilder> = {
       for (let row = 0; row < rows; row++) {
         const color = (column + row) % 2 === 0 ? PALETTE.flowerPink : PALETTE.flowerYellow;
         parts.push(
-          kit.sphere(color, [0.24, 0.24, 0.24], [
+          kit.dot(color, [0.24, 0.24, 0.24], [
             center.x - size.x / 2 + ((column + 0.5) * size.x) / columns,
             height + 0.16,
             center.z - size.z / 2 + ((row + 0.5) * size.z) / rows,
@@ -331,6 +343,13 @@ export function createPlaceView(map: PlaceMap): PlaceView {
     group,
     background: map.walled ? PALETTE.churchBackdrop : PALETTE.sky,
     setSeeThrough,
+    seeThroughCandidates: [...meshesOf.values()].flat(),
+    prewarm: (compile) => {
+      if (meshesOf.size === 0) return;
+      setSeeThrough(new Set(meshesOf.keys()));
+      compile();
+      setSeeThrough(new Set());
+    },
     dispose: () => {
       group.removeFromParent();
       kit.dispose();

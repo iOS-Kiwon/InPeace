@@ -1,15 +1,66 @@
-# vinext-starter
+# InPeace 미사 체험 (모바일 웹 3D PoC)
+
+휴대폰 화면을 탭해서 3D 캐릭터를 움직여 성당 앞마당과 성당 안을 다니고, 신자석에 앉으면 1인칭으로 미사(시작 예식~말씀 전례)를 보는 교육용 웹게임 시제품입니다. 기획은 저장소의 `docs/기획안_v3.md`, 진행 기록은 `docs/TODO.md`에 있습니다.
+
+## 실행
+
+Node.js 22.13 이상이 필요합니다. `mobile-web/` 안에서:
+
+```sh
+npm install          # 처음 한 번
+npm run dev          # 개발 서버. http://localhost:5173
+npm test             # 순수 로직 테스트(vitest, game/**/*.test.ts)
+npm run lint         # 린트
+npx tsc --noEmit     # 타입 검사
+npm run build        # 배포용 빌드
+```
+
+### 휴대폰에서 직접 확인하기 (같은 와이파이)
+
+1. PC와 휴대폰을 같은 와이파이에 연결합니다.
+2. `npm run dev -- --hostname 0.0.0.0` 으로 개발 서버를 엽니다. 터미널에 Network 주소(`http://<PC IP>:5173`)가 함께 나옵니다.
+3. 휴대폰 브라우저에서 그 Network 주소를 엽니다. 처음에 방화벽 허용을 물으면 허용합니다. 주소가 안 보이면 PC 내부 IP를 직접 확인합니다(macOS: `ipconfig getifaddr en0`).
+4. 확인이 끝나면 개발 서버를 끕니다. 같은 네트워크의 다른 기기도 접속할 수 있으니 공용 와이파이에서는 쓰지 않습니다. 터널 서비스로 외부에 공개하지 않습니다.
+
+## 조작
+
+- 화면을 탭하면 그곳으로 걸어갑니다. PC에서는 클릭입니다.
+- 두 번 탭하면 뛰어갑니다. 성당 안에서는 뛰지 않고 걸으며 안내가 뜹니다.
+- 성당 정문으로 걸어가면 성당 안으로 들어갑니다.
+- 빨간 방석이 있는 신자석 근처에 가면 "앉기" 버튼이 나타납니다. 누르면 자리 앞으로 걸어가 앉고, 1인칭으로 미사가 자동으로 진행됩니다.
+- 미사가 끝나면 다시 걸을 수 있고, 성당 출입구(화면 아래쪽)로 나가면 앞마당입니다.
+
+## 폴더 구조
+
+- `game/`: 3D와 상관없는 순수 로직과 테스트
+  - `experienceFlow.ts`: 체험 흐름 상태(앞마당, 미사 전, 미사, 동작 시연, 미사 후)와 이동·시점 규칙
+  - `worldMap.ts`, `pathfinder.ts`: 앞마당·성당 맵 데이터와 길 찾기
+  - `session.ts`: 게임 진행을 한 곳에서 쥐는 조각(장소, 위치, 이동, 안내, 앉기, 미사)
+  - `tapGesture.ts`, `tapTarget.ts`: 탭·더블탭 판정, 탭한 곳을 목적지로 바꾸기
+  - `massScript.ts`, `massDirector.ts`, `massStaging.ts`: 미사 장면 데이터, 진행, 사제·독서자·신자 배치
+  - `firstPersonView.ts`: 1인칭 화각과 시선
+- `components/game/`: three.js 화면 코드. 순수 로직의 결과를 그리기만 함
+  - `GameCanvas.tsx`(진입점), `GameHud.tsx`(화면 글자·버튼), `stage.ts`(무대), `cameraRig.ts`, `placeView.ts`, `characterView.ts`, `crowdView.ts`
+- `app/`: 페이지와 레이아웃(viewport, 확대 방지 CSS)
+
+개발 서버에서만 `window.__inpeace`(게임 상태 읽기, 화면 점 -> 바닥 좌표, 시간 배속 `speed(n)`, 그리기 통계 `stats()`)를 쓸 수 있습니다. 배포 빌드에는 들어가지 않습니다.
+
+---
+
+## 템플릿(vinext-starter) 설명
+
+아래는 이 프로젝트가 바탕으로 삼은 vinext 시작 템플릿의 원래 설명입니다. 배포·인증·D1 설정을 손볼 때 참고합니다.
 
 A clean full-stack starter running on [vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and Drizzle support.
 
-## Prerequisites
+### Prerequisites
 
 - Node.js `>=22.13.0`
 - Portable: Windows, macOS, or Linux; no Bash required
 - Managed Linux: managed Linux runtime with Bash, `flock`, `curl`, `sha256sum`, and GNU `timeout`
 - Git and `tar` (including Windows `tar.exe`) are required for publishing; portable publication does not require Bash
 
-## Sites Lifecycle
+### Sites Lifecycle
 
 The Sites initializer copies the shared starter and selects managed-linux only when `SITES_MANAGED_LINUX_CONTAINER=1`; otherwise it selects portable. It saves the selection only in ignored `.sites-runtime/execution-profile.json`. Both profiles copy/configure first, then use the plugin's separate `install-dependencies.mjs` step to measure installation independently. Edit source under `app/` and follow the Sites skill for installation, preview, builds, and publishing.
 
@@ -38,7 +89,7 @@ Local previews use Miniflare's placeholder `Request.cf` metadata without a netwo
 
 Local tool usage metrics are disabled by default. Set `WRANGLER_SEND_METRICS=true` to opt in.
 
-## Included Shape
+### Included Shape
 
 - edit site code under `app/`
 - `app/chatgpt-auth.ts` provides optional dispatch-owned ChatGPT sign-in helpers
@@ -55,7 +106,7 @@ Local tool usage metrics are disabled by default. Set `WRANGLER_SEND_METRICS=tru
 - `examples/d1/` contains an optional D1 example surface
 - `drizzle.config.ts` supports local migration generation when needed
 
-## Workspace Auth Headers
+### Workspace Auth Headers
 
 Signed-in visitors receive both `oai-authenticated-user-id` and `oai-authenticated-user-email`. Private Sites require every visitor to sign in; public Sites may also have anonymous visitors, for whom neither header is present.
 
@@ -85,7 +136,7 @@ export default async function Home() {
 }
 ```
 
-## Optional Dispatch-Owned ChatGPT Sign-In
+### Optional Dispatch-Owned ChatGPT Sign-In
 
 Import the ready-to-use helpers from `app/chatgpt-auth.ts` when the site needs optional or required ChatGPT sign-in:
 
@@ -105,7 +156,7 @@ SIWC establishes identity only; it does not prove workspace membership. Use the 
 
 Use SIWC for account pages, user-specific dashboards, saved records, and write actions tied to the current ChatGPT user. Leave public content anonymous.
 
-## Local D1 migrations
+### Local D1 migrations
 
 For a D1-backed local preview, generate SQL with `npm run db:generate`. Build once through the Sites skill's build entrypoint (or `npm run build` for standalone use) to generate `dist/server/wrangler.json`, rebuilding if bindings change. From the project root, apply each pending migration in order:
 
@@ -115,7 +166,7 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 
 Replace the filename with the pending migration and `DB` with your D1 binding name if different. Use `.wrangler/state`, not `.wrangler/state/v3`; Wrangler adds the versioned directories. Do not replay migrations already applied locally. This updates only the preview database; publishing applies production migrations separately.
 
-## Diagnostic Commands
+### Diagnostic Commands
 
 - `npm run install:ci`: perform the one locked dependency install
 - `npm run dev`: start the Vite/Vinext development server
@@ -127,7 +178,7 @@ When using the Sites plugin, follow its skill instructions for installation, bui
 
 The portable build runs Vinext directly without a host `timeout` command. The managed-linux build uses `scripts/build-verified.sh` and its existing `SITES_BUILD_TIMEOUT` setting.
 
-## Learn More
+### Learn More
 
 - [vinext Documentation](https://github.com/cloudflare/vinext)
 - [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)

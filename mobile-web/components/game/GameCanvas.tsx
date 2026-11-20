@@ -11,8 +11,8 @@ import {
   gazeOf,
   gestureCameraOfSession,
   gestureOf,
+  followRangeOf,
   hudOf,
-  passDoor,
   sitAmountOf,
   sitDown,
   tapGround,
@@ -20,19 +20,9 @@ import {
   type Hud,
 } from "@/game/session";
 import { createTapReader } from "@/game/tapGesture";
-import { WORLD } from "@/game/worldMap";
 import { GameHud } from "./GameHud";
 import { PALETTE, cssColor } from "./palette";
 import type { Stage } from "./stage";
-
-// 개발 서버에서 주소 뒤에 ?place=church 를 붙이면 정문을 지나 들어온 상태로 시작
-function readStart(): GameSession {
-  const session = createSession();
-  const wantsChurch =
-    process.env.NODE_ENV !== "production" &&
-    new URLSearchParams(window.location.search).get("place") === "church";
-  return wantsChurch ? passDoor(session, WORLD.COURTYARD.doors[0]) : session;
-}
 
 function sameHud(a: Hud, b: Hud): boolean {
   return (
@@ -42,6 +32,7 @@ function sameHud(a: Hud, b: Hud): boolean {
     a.notice === b.notice &&
     a.curtain === b.curtain &&
     a.sitButton === b.sitButton &&
+    a.sitPending === b.sitPending &&
     a.exitHint === b.exitHint &&
     a.mass?.scene === b.mass?.scene &&
     a.mass?.subtitle === b.mass?.subtitle
@@ -50,9 +41,32 @@ function sameHud(a: Hud, b: Hud): boolean {
 
 const INITIAL_HUD = hudOf(createSession());
 
+const NO_3D_MESSAGE = "이 기기에서는 3D 화면을 열 수 없어요. 다른 브라우저로 열어 주세요.";
+
+// iOS Safari는 viewport 설정과 touch-action만으로는 핀치·더블탭 확대를 다 막지 못함
+function blockPageZoom(): () => void {
+  const prevent = (event: Event) => event.preventDefault();
+  const preventPinch = (event: TouchEvent) => {
+    if (event.touches.length > 1) event.preventDefault();
+  };
+  const options = { passive: false } as const;
+  const events: Array<[string, EventListener]> = [
+    ["gesturestart", prevent],
+    ["gesturechange", prevent],
+    ["dblclick", prevent],
+    ["contextmenu", prevent],
+    ["touchmove", preventPinch as EventListener],
+  ];
+  for (const [type, listener] of events) document.addEventListener(type, listener, options);
+  return () => {
+    for (const [type, listener] of events) document.removeEventListener(type, listener);
+  };
+}
+
 export function GameCanvas() {
   const containerRef = useRef<HTMLDivElement>(null);
   const [hud, setHud] = useState<Hud>(INITIAL_HUD);
+  const [failed, setFailed] = useState(false);
   const sitRef = useRef<() => void>(() => {});
 
   useEffect(() => {
@@ -61,7 +75,8 @@ export function GameCanvas() {
 
     let cancelled = false;
     let stage: Stage | null = null;
-    let session = readStart();
+    let session = createSession();
+    const unblockZoom = blockPageZoom();
     let shownHud = INITIAL_HUD;
     // 개발 서버에서 미사 장면을 빨리 넘겨 보려고 시간 배속을 바꿀 수 있게 둠
     let timeScale = 1;
@@ -79,11 +94,17 @@ export function GameCanvas() {
         sitAmountOf(session),
         gesture,
       );
-      stage.setCrowd(crowdOf(session), gesture);
+      const crowdChanged =
+        previous === null ||
+        previous.mass !== session.mass ||
+        previous.place !== session.place ||
+        previous.flow !== session.flow;
+      if (crowdChanged) stage.setCrowd(crowdOf(session), gesture);
       stage.setCameraView(cameraViewOfSession(session), {
         gaze: gazeOf(session),
         eyeHeight: eyeHeightOf(session),
         gestureCamera: gestureCameraOfSession(session),
+        followRange: followRangeOf(session),
       });
       stage.setGoalMarker(session.move?.goal ?? null);
       const nextHud = hudOf(session);
@@ -130,16 +151,20 @@ export function GameCanvas() {
     container.addEventListener("pointercancel", onCancel);
 
     // three.js를 서버 렌더링 묶음과 첫 화면 스크립트에서 빼려고 마운트 뒤에 불러옴
-    import("./stage").then(({ createStage }) => {
-      if (cancelled) return;
-      stage = createStage(container);
-      show(null);
-      stage.onFrame((deltaSeconds) => {
-        const previous = session;
-        session = advance(session, deltaSeconds * timeScale);
-        show(previous);
+    import("./stage")
+      .then(({ createStage }) => {
+        if (cancelled) return;
+        stage = createStage(container);
+        show(null);
+        stage.onFrame((deltaSeconds) => {
+          const previous = session;
+          session = advance(session, deltaSeconds * timeScale);
+          show(previous);
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
       });
-    });
 
     if (process.env.NODE_ENV !== "production") {
       Object.assign(window, {
@@ -149,12 +174,14 @@ export function GameCanvas() {
           speed: (scale: number) => {
             timeScale = scale;
           },
+          stats: () => stage?.stats() ?? null,
         },
       });
     }
 
     return () => {
       cancelled = true;
+      unblockZoom();
       sitRef.current = () => {};
       container.removeEventListener("pointerdown", onDown);
       container.removeEventListener("pointermove", onMove);
@@ -172,7 +199,13 @@ export function GameCanvas() {
         className="absolute inset-0"
         style={{ backgroundColor: cssColor(PALETTE.sky), touchAction: "none" }}
       />
-      <GameHud hud={hud} onSit={() => sitRef.current()} />
+      {failed ? (
+        <p className="absolute inset-x-6 top-1/3 rounded-2xl bg-white/90 px-5 py-4 text-center text-base font-semibold break-keep text-[#3a2c28] shadow-md">
+          {NO_3D_MESSAGE}
+        </p>
+      ) : (
+        <GameHud hud={hud} onSit={() => sitRef.current()} />
+      )}
     </div>
   );
 }

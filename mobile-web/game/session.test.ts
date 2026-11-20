@@ -19,6 +19,7 @@ import {
   cameraViewOfSession,
   crowdOf,
   eyeHeightOf,
+  followRangeOf,
   gestureCameraOfSession,
   gestureOf,
   gazeOf,
@@ -31,7 +32,7 @@ import {
 } from "./session";
 import { firstPersonGaze } from "./firstPersonView";
 import type { TapHit } from "./tapTarget";
-import { WORLD, distance, findSeatNear, isWalkable, type Vec2 } from "./worldMap";
+import { WORLD, distance, findSeatNear, frontOfSeat, isWalkable, type Vec2 } from "./worldMap";
 import { MASS_END_NOTICE, SCENES } from "./massScript";
 import { SEATED_EYE_HEIGHT, STANDING_EYE_HEIGHT } from "./firstPersonView";
 
@@ -39,7 +40,7 @@ const FRAME = 1 / 60;
 const frontDoor = WORLD.COURTYARD.doors[0];
 const exitDoor = WORLD.CHURCH.doors[0];
 
-const ground = (x: number, z: number): TapHit => ({ point: { x, z }, propId: null });
+const ground = (x: number, z: number): TapHit => ({ point: { x, z }, height: 0, propId: null });
 
 function run(session: GameSession, seconds: number): GameSession {
   let current = session;
@@ -196,7 +197,7 @@ describe("안내 칸", () => {
 
 describe("문 통과", () => {
   it("성당 외벽을 탭하면 정문으로 걸어가 성당 안으로, 입장 안내", () => {
-    const toDoor = tapGround(createSession(), { point: { x: 4, z: -8 }, propId: "facade" }, false);
+    const toDoor = tapGround(createSession(), { point: { x: 4, z: -8 }, height: 4, propId: "facade" }, false);
     const leaving = runUntil(toDoor, (s) => s.transit !== null);
     expect(leaving.transit?.phase).toBe("LEAVING");
     expect(leaving.move).toBeNull();
@@ -265,7 +266,7 @@ describe("문 통과", () => {
 describe("앉기", () => {
   const seat = WORLD.CHURCH.seats.find((candidate) => candidate.id === "seat-3-R-0")!;
   const tapPew = (session: GameSession) =>
-    tapGround(session, { point: { x: 4, z: 3 }, propId: seat.pewId }, false);
+    tapGround(session, { point: { x: 4, z: 3 }, height: 0.5, propId: seat.pewId }, false);
   const besideSeat = () => runUntil(tapPew(settledInChurch()), (s) => !s.move);
 
   it("입장 위치에서는 앉기 버튼이 없고 신자석 앞에 가면 생김", () => {
@@ -282,24 +283,48 @@ describe("앉기", () => {
     expect(hudOf(createSession()).sitButton).toBe(false);
   });
 
-  it("누르면 이동을 멈추고 지금 범위 안의 자리로 옮겨 앉음. 연타해도 한 번만", () => {
+  it("걷는 중 누르면 그 자리 앞까지 걸어간 뒤 앉음. 연타해도 한 번만", () => {
     const walking = runUntil(tapPew(settledInChurch()), (s) => hudOf(s).sitButton);
     const nearby = findSeatNear(WORLD.CHURCH, walking.position)!;
-    const seated = sitDown(walking);
-    expect(seated.flow).toBe("MASS");
+    const heading = sitDown(walking);
+    expect(heading.flow).toBe("CHURCH_PREP");
+    expect(heading.pendingSeat).toBe(nearby);
+    expect(heading.move?.goal).toEqual(frontOfSeat(WORLD.CHURCH, nearby));
+    expect(heading.move?.speed).toBe(WALK_SPEED);
+    expect(hudOf(heading)).toMatchObject({ sitButton: true, sitPending: true });
+    expect(sitDown(heading)).toBe(heading);
+    expect(hudOf(run(heading, 0.3))).toMatchObject({ sitButton: true, sitPending: true });
+
+    const seated = runUntil(heading, (s) => s.flow === "MASS");
     expect(seated.lastSeat).toBe(nearby);
     expect(seated.position).toEqual(nearby.position);
     expect(seated.facing).toEqual(nearby.facing);
     expect(seated.move).toBeNull();
+    expect(seated.pendingSeat).toBeNull();
+    expect(hudOf(seated)).toMatchObject({ sitButton: false, sitPending: false });
     expect(seated.snapCount).toBe(walking.snapCount + 1);
     expect(hudOf(seated).sitButton).toBe(false);
     expect(sitDown(seated)).toBe(seated);
   });
 
-  it("멀리서 누르면 아무 일 없음", () => {
-    const far = settledInChurch();
-    expect(findSeatNear(WORLD.CHURCH, far.position)).toBeNull();
-    expect(sitDown(far)).toBe(far);
+  it("자리로 걸어가는 중 다른 곳을 탭하면 앉기가 취소됨", () => {
+    const walking = runUntil(tapPew(settledInChurch()), (s) => hudOf(s).sitButton);
+    const heading = sitDown(walking);
+    const elsewhere = tapGround(run(heading, 0.2), ground(0, 7), false);
+    expect(elsewhere.pendingSeat).toBeNull();
+    expect(hudOf(elsewhere).sitPending).toBe(false);
+    const stopped = runUntil(elsewhere, (s) => !s.move);
+    expect(stopped.flow).toBe("CHURCH_PREP");
+  });
+
+  it("맨 뒷줄 뒤에서 누르면 신자석을 돌아서 자리 앞으로 감", () => {
+    const back = WORLD.CHURCH.seats.find((candidate) => candidate.id === "seat-4-R-0")!;
+    const behind: GameSession = { ...settledInChurch(), position: { x: 1.7, z: 6.2 } };
+    expect(findSeatNear(WORLD.CHURCH, behind.position)).toBe(back);
+    const heading = sitDown(behind);
+    expect(heading.move!.path.length).toBeGreaterThan(2);
+    const seated = runUntil(heading, (s) => s.flow === "MASS");
+    expect(seated.lastSeat).toBe(back);
   });
 
   it("신자석을 탭해 도착한 뒤 누르면 그 신자석에 앉음", () => {
@@ -334,20 +359,22 @@ describe("앉기", () => {
 describe("앉을 때 안내", () => {
   const seat = WORLD.CHURCH.seats.find((candidate) => candidate.id === "seat-4-L-0")!;
   const tapPew = (session: GameSession) =>
-    tapGround(session, { point: { x: -4, z: 5 }, propId: seat.pewId }, false);
+    tapGround(session, { point: { x: -4, z: 5 }, height: 0.5, propId: seat.pewId }, false);
 
   it("입장 직후 바로 앉으면 입장 안내가 사라짐", () => {
-    const seated = sitDown(runUntil(tapPew(inChurch()), (s) => hudOf(s).sitButton));
-    expect(seated.flow).toBe("MASS");
+    const seated = runUntil(
+      sitDown(runUntil(tapPew(inChurch()), (s) => hudOf(s).sitButton)),
+      (s) => s.flow === "MASS",
+    );
     expect(hudOf(seated).notice).toBeNull();
     expect(hudOf(run(seated, ENTRY_NOTICE_SECONDS)).notice).toBeNull();
   });
 
   it("뛰기 안내에 덮인 입장 안내도 앉은 뒤 다시 나오지 않음", () => {
     const walking = tapPew(inChurch());
-    const doubled = tapGround(walking, { point: { x: -4, z: 5 }, propId: seat.pewId }, true);
+    const doubled = tapGround(walking, { point: { x: -4, z: 5 }, height: 0.5, propId: seat.pewId }, true);
     expect(doubled.waitingNotice?.text).toBe(NOTICE_CHURCH_ENTERED);
-    const seated = sitDown(runUntil(doubled, (s) => hudOf(s).sitButton));
+    const seated = runUntil(sitDown(runUntil(doubled, (s) => hudOf(s).sitButton)), (s) => s.flow === "MASS");
     expect(seated.waitingNotice).toBeNull();
     expect(hudOf(run(seated, RUN_NOTICE_SECONDS + ENTRY_NOTICE_SECONDS)).notice).toBeNull();
   });
@@ -367,7 +394,7 @@ describe("미사 진행과 종료", () => {
   const seatedAt = () =>
     sitDown(
       runUntil(
-        tapGround(settledInChurch(), { point: { x: 4, z: 3 }, propId: seat.pewId }, false),
+        tapGround(settledInChurch(), { point: { x: 4, z: 3 }, height: 0.5, propId: seat.pewId }, false),
         (s) => !s.move,
       ),
     );
@@ -448,7 +475,7 @@ describe("미사 진행과 종료", () => {
     expect(back.flow).toBe("CHURCH_PREP");
     expect(crowdOf(back).some((pose) => pose.role === "PRIEST")).toBe(false);
     const again = sitDown(
-      runUntil(tapGround(back, { point: { x: 4, z: 3 }, propId: seat.pewId }, false), (s) => !s.move),
+      runUntil(tapGround(back, { point: { x: 4, z: 3 }, height: 0.5, propId: seat.pewId }, false), (s) => !s.move),
     );
     expect(again.flow).toBe("MASS");
     expect(again.mass).toMatchObject({ scene: 0, sceneElapsed: 0, ended: false });
@@ -459,5 +486,14 @@ describe("미사 진행과 종료", () => {
     const priest = crowdOf(end).find((pose) => pose.role === "PRIEST")!;
     const chair = WORLD.CHURCH.props.find((prop) => prop.kind === "PRIEST_CHAIR")!;
     expect(distance(priest.position, chair.center)).toBeLessThan(1.2);
+  });
+});
+
+describe("3인칭 카메라 좌우 범위", () => {
+  it("성당 안은 가운데 고정, 앞마당은 바닥 가장자리 안쪽까지", () => {
+    expect(followRangeOf(inChurch())).toEqual({ minX: 0, maxX: 0 });
+    const yard = followRangeOf(createSession());
+    expect(yard.minX).toBeGreaterThan(WORLD.COURTYARD.floor.minX);
+    expect(yard.maxX).toBeLessThan(WORLD.COURTYARD.floor.maxX);
   });
 });

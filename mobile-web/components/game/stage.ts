@@ -15,6 +15,7 @@ import {
   type Object3D,
 } from "three";
 import type { CameraView } from "@/game/experienceFlow";
+import { FOLLOW_FOV_DEGREES } from "@/game/followCamera";
 import type { ActorPose, GestureCamera, GestureMotion } from "@/game/massStaging";
 import type { Gait } from "@/game/session";
 import type { TapHit } from "@/game/tapTarget";
@@ -33,7 +34,7 @@ const MAX_FRAME_SECONDS = 0.1;
 const HIDE_BODY_FROM = 0.3;
 const SHOW_BODY_FROM = 0.7;
 // 시연 카메라는 내 캐릭터 가까이에서 출발하므로 더 일찍 숨김
-const HIDE_BODY_FROM_DEMO = 0.1;
+const HIDE_BODY_FROM_DEMO = 0.2;
 
 export type Stage = {
   // 걸어오거나 도는 과정 없이 바로 세움. 장소가 바뀌면 원점이 달라지므로 카메라도 바로 붙임
@@ -49,8 +50,15 @@ export type Stage = {
   setGoalMarker: (goal: Vec2 | null) => void;
   setCameraView: (
     view: CameraView,
-    framing: { gaze: Vec2 | null; eyeHeight: number; gestureCamera: GestureCamera | null },
+    framing: {
+      gaze: Vec2 | null;
+      eyeHeight: number;
+      gestureCamera: GestureCamera | null;
+      followRange: { minX: number; maxX: number };
+    },
   ) => void;
+  // 그리기 부담 확인용. 직전 프레임의 그리기 호출 수, 삼각형 수, 최근 프레임 간격 평균, 만든 셰이더 수
+  stats: () => { calls: number; triangles: number; frameMs: number; programs: number };
   onFrame: (callback: (deltaSeconds: number) => void) => void;
   // 화면 좌표는 브라우저 창 기준 CSS 픽셀
   pickGround: (clientX: number, clientY: number) => TapHit | null;
@@ -64,7 +72,9 @@ function propIdOf(object: Object3D | null): string | null {
   return null;
 }
 
+// WebGL을 못 쓰는 기기에서는 여기서 예외가 남. 그 전에 다른 자원을 만들지 않음
 export function createStage(container: HTMLElement): Stage {
+  const renderer = new WebGLRenderer({ antialias: true });
   const scene = new Scene();
   const background = new Color();
   scene.background = background;
@@ -74,7 +84,7 @@ export function createStage(container: HTMLElement): Stage {
   sun.position.set(5, 12, 7);
   scene.add(sun);
 
-  const camera = new PerspectiveCamera(58, 1, 0.1, 300);
+  const camera = new PerspectiveCamera(FOLLOW_FOV_DEGREES, 1, 0.1, 300);
   const cameraRig = createCameraRig(camera);
 
   // 사람 도형과 옷 재질은 내 캐릭터와 NPC가 함께 씀
@@ -89,6 +99,8 @@ export function createStage(container: HTMLElement): Stage {
     gaze: null,
     eyeHeight: 1.5,
     gestureCamera: null,
+    followRange: { minX: 0, maxX: 0 },
+    aspect: 1,
   };
 
   const markerGeometry = new RingGeometry(0.2, 0.32, 24);
@@ -119,6 +131,7 @@ export function createStage(container: HTMLElement): Stage {
     background.set(placeView.background);
     scene.add(placeView.group);
     cameraRig.snap(subject);
+    placeView.prewarm(() => renderer.compile(scene, camera));
   };
 
   const setCharacterPose: Stage["setCharacterPose"] = (position, facing, gait, sit, gesture) => {
@@ -131,6 +144,7 @@ export function createStage(container: HTMLElement): Stage {
     subject.gaze = framing.gaze;
     subject.eyeHeight = framing.eyeHeight;
     subject.gestureCamera = framing.gestureCamera;
+    subject.followRange = framing.followRange;
     cameraRig.setView(view);
   };
 
@@ -139,7 +153,6 @@ export function createStage(container: HTMLElement): Stage {
     if (goal) marker.position.set(goal.x, marker.position.y, goal.z);
   };
 
-  const renderer = new WebGLRenderer({ antialias: true });
   const canvas = renderer.domElement;
   canvas.style.display = "block";
   canvas.style.width = "100%";
@@ -153,6 +166,7 @@ export function createStage(container: HTMLElement): Stage {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
+    subject.aspect = camera.aspect;
     camera.updateProjectionMatrix();
   };
   resize();
@@ -171,12 +185,14 @@ export function createStage(container: HTMLElement): Stage {
   const revealCharacter = () => {
     if (!placeView) return;
     covering.clear();
-    for (const height of sightTargets) {
+    const candidates = placeView.seeThroughCandidates;
+    const following = cameraRig.progress().view === "THIRD_PERSON_FOLLOW";
+    for (const height of following && candidates.length > 0 ? sightTargets : []) {
       sightPoint.set(subject.position.x, height, subject.position.z);
       const toCharacter = sightPoint.sub(camera.position);
       sightRay.far = toCharacter.length();
       sightRay.set(camera.position, toCharacter.normalize());
-      for (const hit of sightRay.intersectObject(placeView.group, true)) {
+      for (const hit of sightRay.intersectObjects(candidates, false)) {
         const propId = propIdOf(hit.object);
         if (propId) covering.add(propId);
       }
@@ -204,18 +220,23 @@ export function createStage(container: HTMLElement): Stage {
           .intersectObject(placeView.group, true)
           .find((candidate) => !covering.has(propIdOf(candidate.object) ?? ""))
       : undefined;
-    if (hit) return { point: { x: hit.point.x, z: hit.point.z }, propId: propIdOf(hit.object) };
+    if (hit) {
+      return { point: { x: hit.point.x, z: hit.point.z }, height: hit.point.y, propId: propIdOf(hit.object) };
+    }
     // 성당 안 벽 너머처럼 아무것도 안 맞으면 바닥 높이 평면과 만나는 점
     if (!raycaster.ray.intersectPlane(groundPlane, onGround)) return null;
-    return { point: { x: onGround.x, z: onGround.z }, propId: null };
+    return { point: { x: onGround.x, z: onGround.z }, height: 0, propId: null };
   };
 
   const frameCallbacks: Array<(deltaSeconds: number) => void> = [];
   let lastTime: number | null = null;
-  renderer.setAnimationLoop((time) => {
+  let frameMs = 0;
+  const drawn = { calls: 0, triangles: 0 };
+  const frame = (time: number) => {
     // 탭이 가려졌다 돌아오면 간격이 길어져 카메라가 튀므로 상한을 둠
     const delta =
       lastTime === null ? 0 : Math.min((time - lastTime) / 1000, MAX_FRAME_SECONDS);
+    if (lastTime !== null) frameMs += (time - lastTime - frameMs) * 0.1;
     lastTime = time;
     for (const callback of frameCallbacks) callback(delta);
     character.animate(delta);
@@ -229,7 +250,17 @@ export function createStage(container: HTMLElement): Stage {
     character.group.visible = !goingIn && !comingOut;
     revealCharacter();
     renderer.render(scene, camera);
-  });
+    drawn.calls = renderer.info.render.calls;
+    drawn.triangles = renderer.info.render.triangles;
+  };
+  renderer.setAnimationLoop(frame);
+
+  // 화면이 안 보이는 동안은 그리지 않고, 돌아오면 멈춘 동안의 시간을 건너뜀
+  const onVisibility = () => {
+    lastTime = null;
+    renderer.setAnimationLoop(document.hidden ? null : frame);
+  };
+  document.addEventListener("visibilitychange", onVisibility);
 
   return {
     placeCharacter,
@@ -241,8 +272,10 @@ export function createStage(container: HTMLElement): Stage {
       frameCallbacks.push(callback);
     },
     pickGround,
+    stats: () => ({ ...drawn, frameMs, programs: renderer.info.programs?.length ?? 0 }),
     dispose: () => {
       renderer.setAnimationLoop(null);
+      document.removeEventListener("visibilitychange", onVisibility);
       frameCallbacks.length = 0;
       resizeObserver.disconnect();
       window.removeEventListener("resize", resize);

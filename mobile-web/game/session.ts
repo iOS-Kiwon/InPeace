@@ -31,7 +31,9 @@ import {
   COURTYARD_START,
   WORLD,
   findDoorAt,
+  distance,
   findSeatNear,
+  frontOfSeat,
   type Door,
   type PlaceId,
   type Seat,
@@ -68,6 +70,8 @@ export type GameSession = {
   // 지금 앉아 있으면 앉은 뒤 흐른 초, 아니면 null
   seatedSeconds: number | null;
   mass: MassState | null;
+  // 앉기 버튼을 눌러 자리 앞으로 걸어가는 중이면 그 자리
+  pendingSeat: Seat | null;
   // 순간 이동마다 1씩 늘어남. 화면은 이 값이 바뀌면 걸어오는 과정 없이 바로 세움
   snapCount: number;
 };
@@ -81,6 +85,8 @@ export type Hud = {
   notice: string | null;
   curtain: boolean;
   sitButton: boolean;
+  // 버튼을 눌러 자리로 걸어가는 중. 버튼 자리를 비우면 연타가 바닥 탭으로 새므로 누를 수 없는 버튼으로 남김
+  sitPending: boolean;
   mass: MassHud | null;
   exitHint: boolean;
 };
@@ -124,6 +130,7 @@ export function createSession(): GameSession {
     lastSeat: null,
     seatedSeconds: null,
     mass: null,
+    pendingSeat: null,
     snapCount: 0,
   };
 }
@@ -153,7 +160,12 @@ export function tapGround(session: GameSession, hit: TapHit, wantsRun: boolean):
 
   // 더블탭의 두 번째 탭은 같은 곳을 다시 찍은 것이므로 가던 길 그대로 속도만 바꿈
   if (wantsRun && session.move) {
-    return { ...noticed, move: { ...session.move, ...gait }, hintVisible: false };
+    return {
+      ...noticed,
+      move: { ...session.move, ...gait },
+      hintVisible: false,
+      pendingSeat: null,
+    };
   }
 
   const map = WORLD[session.place];
@@ -164,19 +176,18 @@ export function tapGround(session: GameSession, hit: TapHit, wantsRun: boolean):
     ...noticed,
     move: { path: found.points, goal: found.goal, traveled: 0, ...gait },
     hintVisible: false,
+    pendingSeat: null,
   };
 }
 
 function seatInReach(session: GameSession): Seat | null {
-  if (session.transit || !canShowSitButton(session.flow)) return null;
+  if (session.transit || session.pendingSeat || !canShowSitButton(session.flow)) return null;
   return findSeatNear(WORLD[session.place], session.position);
 }
 
-export function sitDown(session: GameSession): GameSession {
-  const seat = seatInReach(session);
-  if (!seat) return session;
+function settleInto(session: GameSession, seat: Seat): GameSession {
   const result = transition(session.flow, { type: "SIT_REQUESTED", nearPew: true });
-  if (!result.changed) return session;
+  if (!result.changed) return { ...session, pendingSeat: null };
   return {
     ...session,
     flow: result.state,
@@ -189,7 +200,27 @@ export function sitDown(session: GameSession): GameSession {
     lastSeat: seat,
     seatedSeconds: 0,
     mass: startMass(),
+    pendingSeat: null,
     snapCount: session.snapCount + 1,
+  };
+}
+
+// 자리 앞까지 걸어간 뒤 앉힘. 멀리서 순간 이동하거나 등받이를 넘어 앉지 않게 함
+// 흐름 상태는 도착해서야 바뀌므로 걷는 동안 다른 곳을 탭하면 앉기가 취소됨
+export function sitDown(session: GameSession): GameSession {
+  const seat = seatInReach(session);
+  if (!seat) return session;
+  const map = WORLD[session.place];
+  const front = frontOfSeat(map, seat);
+  if (distance(session.position, front) < 0.05) return settleInto(session, seat);
+  const found = findPath(map, session.position, front);
+  const decision = decideMove(session.flow, false);
+  if (!found.reachable || decision.kind === "BLOCKED") return settleInto(session, seat);
+  return {
+    ...session,
+    move: { path: found.points, goal: found.goal, traveled: 0, speed: decision.speed, running: false },
+    hintVisible: false,
+    pendingSeat: seat,
   };
 }
 
@@ -207,6 +238,7 @@ export function passDoor(session: GameSession, door: Door): GameSession {
     waitingNotice: null,
     seatedSeconds: null,
     mass: null,
+    pendingSeat: null,
     snapCount: session.snapCount + 1,
   };
   return result.notice ? showNotice(moved, result.notice, ENTRY_NOTICE_SECONDS, true) : moved;
@@ -238,6 +270,7 @@ function tickMove(session: GameSession, move: Move, deltaSeconds: number): GameS
     facing: sample.facing ?? session.facing,
     move: sample.arrived ? null : { ...move, traveled },
   };
+  if (sample.arrived && moved.pendingSeat) return settleInto(moved, moved.pendingSeat);
 
   // 목적지가 문 영역일 때만 통과. 문 앞을 가로질러 다른 곳으로 가는 길에 넘어가 버리지 않게 함
   const map = WORLD[session.place];
@@ -329,6 +362,18 @@ export function gazeOf(session: GameSession): Vec2 | null {
   return firstPersonGaze(WORLD[session.place], session.lastSeat);
 }
 
+// 성당은 좌우를 가운데에 고정하고, 앞마당은 바닥 밖 빈 곳이 크게 보이지 않을 만큼만 따라감
+const FOLLOW_MARGIN = 5;
+export function followRangeOf(session: GameSession): { minX: number; maxX: number } {
+  const floor = WORLD[session.place].floor;
+  const center = (floor.minX + floor.maxX) / 2;
+  if (WORLD[session.place].walled) return { minX: center, maxX: center };
+  return {
+    minX: Math.min(center, floor.minX + FOLLOW_MARGIN),
+    maxX: Math.max(center, floor.maxX - FOLLOW_MARGIN),
+  };
+}
+
 export function eyeHeightOf(session: GameSession): number {
   const standing = session.mass?.standing ?? 0;
   return SEATED_EYE_HEIGHT + (STANDING_EYE_HEIGHT - SEATED_EYE_HEIGHT) * standing;
@@ -366,7 +411,8 @@ export function hudOf(session: GameSession): Hud {
     hint: session.hintVisible ? HINT_TAP_TO_MOVE : null,
     notice: session.notice?.text ?? null,
     curtain: session.transit?.phase === "LEAVING",
-    sitButton: seatInReach(session) !== null,
+    sitButton: session.pendingSeat !== null || seatInReach(session) !== null,
+    sitPending: session.pendingSeat !== null,
     mass: massHudOf(session),
     exitHint: session.flow === "POST_MASS" && session.place === "CHURCH",
   };

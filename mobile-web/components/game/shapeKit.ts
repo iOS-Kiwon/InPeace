@@ -25,6 +25,8 @@ export function createShapeKit() {
   const unitBox = track(new BoxGeometry(1, 1, 1));
   const unitCylinder = track(new CylinderGeometry(0.5, 0.5, 1, 14));
   const unitSphere = track(new SphereGeometry(0.5, 16, 12));
+  // 눈·볼·손·꽃처럼 작게 보이는 공은 면을 줄여도 티가 안 나서 삼각형 수를 아낌
+  const unitDot = track(new SphereGeometry(0.5, 8, 6));
   const unitPyramid = track(new ConeGeometry(Math.SQRT1_2, 1, 4, 1, false, Math.PI / 4));
 
   const materials = new Map<string, MeshStandardMaterial>();
@@ -61,6 +63,7 @@ export function createShapeKit() {
     box: shape(unitBox),
     cylinder: shape(unitCylinder),
     sphere: shape(unitSphere),
+    dot: shape(unitDot),
     pyramid: shape(unitPyramid),
     dispose: () => {
       for (const item of owned) item.dispose();

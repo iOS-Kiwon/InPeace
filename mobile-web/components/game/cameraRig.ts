@@ -1,6 +1,15 @@
 import { Vector3, type PerspectiveCamera } from "three";
 import type { CameraView } from "@/game/experienceFlow";
-import { FIRST_PERSON_FOV_DEGREES } from "@/game/firstPersonView";
+import { firstPersonVerticalFov } from "@/game/firstPersonView";
+import {
+  FOLLOW_BACK,
+  FOLLOW_FOV_DEGREES,
+  FOLLOW_HEIGHT,
+  FOLLOW_LOOK_AHEAD,
+  FOLLOW_LOOK_HEIGHT,
+  followCameraX,
+  type FollowRange,
+} from "@/game/followCamera";
 import type { GestureCamera } from "@/game/massStaging";
 import type { Vec2 } from "@/game/worldMap";
 
@@ -10,6 +19,8 @@ export type CameraSubject = {
   gaze: Vec2 | null;
   eyeHeight: number;
   gestureCamera: GestureCamera | null;
+  followRange: FollowRange;
+  aspect: number;
 };
 
 type Goal = { eye: Vector3; lookAt: Vector3; fov: number };
@@ -21,17 +32,18 @@ const SWITCH_ARC = 0.8;
 const GAZE_HEIGHT = 1;
 
 // 북쪽이 항상 화면 위. 캐릭터보다 북쪽을 바라봐서 가려는 쪽이 넓게 보임
-const thirdPersonFollow: GoalOf = ({ position }, goal) => {
-  goal.eye.set(position.x, 12, position.z + 10);
-  goal.lookAt.set(position.x, 1, position.z - 3.5);
-  goal.fov = 58;
+const thirdPersonFollow: GoalOf = ({ position, followRange, aspect }, goal) => {
+  const x = followCameraX(position.x, followRange, aspect);
+  goal.eye.set(x, FOLLOW_HEIGHT, position.z + FOLLOW_BACK);
+  goal.lookAt.set(x, FOLLOW_LOOK_HEIGHT, position.z - FOLLOW_LOOK_AHEAD);
+  goal.fov = FOLLOW_FOV_DEGREES;
 };
 
-const firstPerson: GoalOf = ({ position, facing, gaze, eyeHeight }, goal) => {
+const firstPerson: GoalOf = ({ position, facing, gaze, eyeHeight, aspect }, goal) => {
   goal.eye.set(position.x, eyeHeight, position.z);
   const target = gaze ?? { x: position.x + facing.x * 10, z: position.z + facing.z * 10 };
   goal.lookAt.set(target.x, GAZE_HEIGHT, target.z);
-  goal.fov = FIRST_PERSON_FOV_DEGREES;
+  goal.fov = firstPersonVerticalFov(aspect);
 };
 
 const gestureThirdPerson: GoalOf = (subject, goal) => {

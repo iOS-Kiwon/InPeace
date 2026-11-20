@@ -19,7 +19,15 @@ export function GameHud({ hud, onSit }: { hud: Hud; onSit: () => void }) {
   const mass = hud.mass;
 
   return (
-    <div className="pointer-events-none absolute inset-0 flex flex-col items-center px-4">
+    <div
+      className="pointer-events-none absolute inset-0 flex flex-col items-center"
+      style={{
+        paddingTop: "env(safe-area-inset-top)",
+        paddingBottom: "env(safe-area-inset-bottom)",
+        paddingLeft: "max(1rem, env(safe-area-inset-left))",
+        paddingRight: "max(1rem, env(safe-area-inset-right))",
+      }}
+    >
       {mass ? (
         <div
           className="pointer-events-auto mt-3 w-full max-w-[22rem] rounded-2xl bg-white/85 px-4 py-2 text-[#3a2c28] shadow-md"
@@ -58,7 +66,7 @@ export function GameHud({ hud, onSit }: { hud: Hud; onSit: () => void }) {
         {notice}
       </p>
 
-      <div className="mt-auto mb-10 flex flex-col items-center gap-3">
+      <div className="mt-auto mb-10 flex flex-col items-center gap-3 landscape:mb-3">
         {mass?.subtitle && (
           <p
             className="pointer-events-auto max-w-[22rem] rounded-2xl bg-[#3a2c28]/80 px-4 py-2.5 text-center text-[15px] leading-snug break-keep text-white shadow-md"
@@ -76,11 +84,12 @@ export function GameHud({ hud, onSit }: { hud: Hud; onSit: () => void }) {
         {hud.sitButton && (
           <button
             type="button"
-            onClick={onSit}
-            className="pointer-events-auto min-h-14 min-w-36 rounded-full bg-[#3a2c28] px-8 text-lg font-bold text-white shadow-lg active:scale-95"
+            aria-disabled={hud.sitPending}
+            onClick={hud.sitPending ? undefined : onSit}
+            className={`pointer-events-auto min-h-14 min-w-36 rounded-full bg-[#3a2c28] px-8 text-lg font-bold text-white shadow-lg ${hud.sitPending ? "opacity-70" : "active:scale-95"}`}
             style={{ touchAction: "manipulation" }}
           >
-            앉기
+            {hud.sitPending ? "자리로 가는 중" : "앉기"}
           </button>
         )}
         <p

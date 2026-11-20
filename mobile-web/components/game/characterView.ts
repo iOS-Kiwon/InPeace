@@ -89,7 +89,7 @@ function createArm(kit: ShapeKit, outfit: Outfit, side: 1 | -1): Arm {
   const pivot = new Group();
   pivot.position.set(side * 0.3, SHOULDER.y, 0);
   const sleeve = kit.sphere(outfit.shirt, [0.16, ARM_LENGTH, 0.16], [0, -ARM_LENGTH / 2, 0]);
-  const hand = kit.sphere(outfit.skin, [0.12, 0.12, 0.12], [0, -ARM_LENGTH, 0]);
+  const hand = kit.dot(outfit.skin, [0.12, 0.12, 0.12], [0, -ARM_LENGTH, 0]);
   pivot.add(sleeve, hand);
   return { pivot, sleeve, hand };
 }
@@ -128,10 +128,10 @@ export function createCharacterView(kit: ShapeKit, outfit: Outfit): CharacterVie
     kit.cylinder(outfit.shirt, [0.5, 0.55, 0.42], [0, 0.66, 0]),
     kit.sphere(outfit.skin, [0.66, 0.62, 0.62], [0, 1.22, 0]),
     kit.sphere(outfit.hair, [0.78, 0.66, 0.7], [0, 1.34, -0.12]),
-    kit.sphere(PALETTE.eye, [0.07, 0.09, 0.05], [-0.13, 1.2, 0.29]),
-    kit.sphere(PALETTE.eye, [0.07, 0.09, 0.05], [0.13, 1.2, 0.29]),
-    kit.sphere(PALETTE.cheek, [0.1, 0.07, 0.05], [-0.22, 1.1, 0.24]),
-    kit.sphere(PALETTE.cheek, [0.1, 0.07, 0.05], [0.22, 1.1, 0.24]),
+    kit.dot(PALETTE.eye, [0.07, 0.09, 0.05], [-0.13, 1.2, 0.29]),
+    kit.dot(PALETTE.eye, [0.07, 0.09, 0.05], [0.13, 1.2, 0.29]),
+    kit.dot(PALETTE.cheek, [0.1, 0.07, 0.05], [-0.22, 1.1, 0.24]),
+    kit.dot(PALETTE.cheek, [0.1, 0.07, 0.05], [0.22, 1.1, 0.24]),
   );
   if (outfit.stole !== undefined) {
     upper.add(

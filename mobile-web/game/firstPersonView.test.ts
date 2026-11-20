@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  FIRST_PERSON_FOV_DEGREES,
   NARROWEST_ASPECT,
+  firstPersonVerticalFov,
   firstPersonGaze,
   horizontalFov,
   sanctuarySpread,
@@ -61,6 +63,16 @@ describe("1인칭 구도", () => {
           Math.abs(bearingFromGaze(seat, npc.position)) < halfView + EDGE,
       );
       expect(visible.length, seat.id).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it("화면 비율이 달라도 좌우 화각은 기준 화면보다 좁아지지 않음", () => {
+    for (const [w, h] of [[390, 844], [360, 640], [430, 932], [360, 800], [844, 390]]) {
+      const aspect = w / h;
+      const vertical = (firstPersonVerticalFov(aspect) * Math.PI) / 180;
+      const horizontal = 2 * Math.atan(Math.tan(vertical / 2) * aspect);
+      expect(horizontal, `${w}x${h}`).toBeGreaterThanOrEqual(halfView * 2 - 1e-9);
+      expect(firstPersonVerticalFov(aspect)).toBeGreaterThanOrEqual(FIRST_PERSON_FOV_DEGREES);
     }
   });
 });
