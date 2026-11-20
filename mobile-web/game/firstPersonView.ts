@@ -1,8 +1,8 @@
 import { rectOf, type PlaceMap, type PropKind, type Seat, type Vec2 } from "./worldMap";
 
-// 화면 코드의 1인칭 카메라도 이 값을 그대로 씀
 export const FIRST_PERSON_FOV_DEGREES = 72;
-export const FIRST_PERSON_EYE_HEIGHT = 1.5;
+export const SEATED_EYE_HEIGHT = 1.5;
+export const STANDING_EYE_HEIGHT = 1.85;
 // 가장 좁게 보는 기준 화면 390x844
 export const NARROWEST_ASPECT = 390 / 844;
 

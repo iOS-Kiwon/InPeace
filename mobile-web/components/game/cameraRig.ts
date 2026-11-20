@@ -1,15 +1,23 @@
 import { Vector3, type PerspectiveCamera } from "three";
 import type { CameraView } from "@/game/experienceFlow";
-import { FIRST_PERSON_EYE_HEIGHT, FIRST_PERSON_FOV_DEGREES } from "@/game/firstPersonView";
+import { FIRST_PERSON_FOV_DEGREES } from "@/game/firstPersonView";
+import type { GestureCamera } from "@/game/massStaging";
 import type { Vec2 } from "@/game/worldMap";
 
-export type CameraSubject = { position: Vec2; facing: Vec2; gaze: Vec2 | null };
+export type CameraSubject = {
+  position: Vec2;
+  facing: Vec2;
+  gaze: Vec2 | null;
+  eyeHeight: number;
+  gestureCamera: GestureCamera | null;
+};
 
 type Goal = { eye: Vector3; lookAt: Vector3; fov: number };
 type GoalOf = (subject: CameraSubject, goal: Goal) => void;
 
 const FOLLOW_SHARPNESS = 5;
 const SWITCH_SECONDS = 1;
+const SWITCH_ARC = 0.8;
 const GAZE_HEIGHT = 1;
 
 // 북쪽이 항상 화면 위. 캐릭터보다 북쪽을 바라봐서 가려는 쪽이 넓게 보임
@@ -19,30 +27,40 @@ const thirdPersonFollow: GoalOf = ({ position }, goal) => {
   goal.fov = 58;
 };
 
-const firstPerson: GoalOf = ({ position, facing, gaze }, goal) => {
-  goal.eye.set(position.x, FIRST_PERSON_EYE_HEIGHT, position.z);
+const firstPerson: GoalOf = ({ position, facing, gaze, eyeHeight }, goal) => {
+  goal.eye.set(position.x, eyeHeight, position.z);
   const target = gaze ?? { x: position.x + facing.x * 10, z: position.z + facing.z * 10 };
   goal.lookAt.set(target.x, GAZE_HEIGHT, target.z);
   goal.fov = FIRST_PERSON_FOV_DEGREES;
 };
 
-const GOAL_OF: Partial<Record<CameraView, GoalOf>> = {
+const gestureThirdPerson: GoalOf = (subject, goal) => {
+  const shot = subject.gestureCamera;
+  if (!shot) return thirdPersonFollow(subject, goal);
+  goal.eye.set(shot.eye.x, shot.eye.y, shot.eye.z);
+  goal.lookAt.set(shot.target.x, shot.target.y, shot.target.z);
+  goal.fov = 56;
+};
+
+const GOAL_OF: Record<CameraView, GoalOf> = {
   THIRD_PERSON_FOLLOW: thirdPersonFollow,
   FIRST_PERSON: firstPerson,
+  GESTURE_THIRD_PERSON: gestureThirdPerson,
 };
 
 export type CameraRig = {
   setView: (view: CameraView) => void;
   snap: (subject: CameraSubject) => void;
   update: (subject: CameraSubject, deltaSeconds: number) => void;
-  // 지금 시점과, 그 시점으로 넘어간 정도(0~1)
-  progress: () => { view: CameraView; amount: number };
+  // 지금 시점, 직전 시점, 지금 시점으로 넘어간 정도(0~1)
+  progress: () => { view: CameraView; from: CameraView; amount: number };
 };
 
 const smoothstep = (t: number) => t * t * (3 - 2 * t);
 
 export function createCameraRig(camera: PerspectiveCamera): CameraRig {
   let view: CameraView = "THIRD_PERSON_FOLLOW";
+  let from: CameraView = view;
   const goal: Goal = { eye: new Vector3(), lookAt: new Vector3(), fov: camera.fov };
   const eye = new Vector3();
   const lookAt = new Vector3();
@@ -59,15 +77,17 @@ export function createCameraRig(camera: PerspectiveCamera): CameraRig {
     }
   };
 
-  const aim = (subject: CameraSubject) => (GOAL_OF[view] ?? thirdPersonFollow)(subject, goal);
+  const aim = (subject: CameraSubject) => GOAL_OF[view](subject, goal);
 
   return {
     progress: () => ({
       view,
+      from,
       amount: switching ? smoothstep(Math.min(1, switching.elapsed / SWITCH_SECONDS)) : 1,
     }),
     setView: (next) => {
       if (next === view) return;
+      from = view;
       view = next;
       switching = { eye: eye.clone(), lookAt: lookAt.clone(), fov, elapsed: 0 };
     },
@@ -83,9 +103,12 @@ export function createCameraRig(camera: PerspectiveCamera): CameraRig {
       aim(subject);
       if (switching) {
         switching.elapsed += deltaSeconds;
-        const t = smoothstep(Math.min(1, switching.elapsed / SWITCH_SECONDS));
+        const raw = Math.min(1, switching.elapsed / SWITCH_SECONDS);
+        const t = smoothstep(raw);
+        // 바라보는 곳을 먼저 돌리고 눈은 위로 휘어 지나가야 등받이·머리를 코앞에서 비추지 않음
         eye.lerpVectors(switching.eye, goal.eye, t);
-        lookAt.lerpVectors(switching.lookAt, goal.lookAt, t);
+        eye.y += Math.sin(Math.PI * t) * SWITCH_ARC;
+        lookAt.lerpVectors(switching.lookAt, goal.lookAt, smoothstep(Math.min(1, raw * 2.5)));
         fov = switching.fov + (goal.fov - switching.fov) * t;
         if (t === 1) switching = null;
       } else {

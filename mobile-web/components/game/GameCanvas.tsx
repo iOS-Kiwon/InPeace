@@ -5,8 +5,12 @@ import {
   advance,
   cameraViewOfSession,
   createSession,
+  crowdOf,
+  eyeHeightOf,
   gaitOf,
   gazeOf,
+  gestureCameraOfSession,
+  gestureOf,
   hudOf,
   passDoor,
   sitAmountOf,
@@ -37,7 +41,10 @@ function sameHud(a: Hud, b: Hud): boolean {
     a.hint === b.hint &&
     a.notice === b.notice &&
     a.curtain === b.curtain &&
-    a.sitButton === b.sitButton
+    a.sitButton === b.sitButton &&
+    a.exitHint === b.exitHint &&
+    a.mass?.scene === b.mass?.scene &&
+    a.mass?.subtitle === b.mass?.subtitle
   );
 }
 
@@ -56,14 +63,28 @@ export function GameCanvas() {
     let stage: Stage | null = null;
     let session = readStart();
     let shownHud = INITIAL_HUD;
+    // 개발 서버에서 미사 장면을 빨리 넘겨 보려고 시간 배속을 바꿀 수 있게 둠
+    let timeScale = 1;
 
     const show = (previous: GameSession | null) => {
       if (!stage) return;
       if (previous === null || previous.snapCount !== session.snapCount) {
         stage.placeCharacter(session.place, session.position, session.facing);
       }
-      stage.setCharacterPose(session.position, session.facing, gaitOf(session), sitAmountOf(session));
-      stage.setCameraView(cameraViewOfSession(session), gazeOf(session));
+      const gesture = gestureOf(session);
+      stage.setCharacterPose(
+        session.position,
+        session.facing,
+        gaitOf(session),
+        sitAmountOf(session),
+        gesture,
+      );
+      stage.setCrowd(crowdOf(session), gesture);
+      stage.setCameraView(cameraViewOfSession(session), {
+        gaze: gazeOf(session),
+        eyeHeight: eyeHeightOf(session),
+        gestureCamera: gestureCameraOfSession(session),
+      });
       stage.setGoalMarker(session.move?.goal ?? null);
       const nextHud = hudOf(session);
       if (!sameHud(shownHud, nextHud)) {
@@ -115,7 +136,7 @@ export function GameCanvas() {
       show(null);
       stage.onFrame((deltaSeconds) => {
         const previous = session;
-        session = advance(session, deltaSeconds);
+        session = advance(session, deltaSeconds * timeScale);
         show(previous);
       });
     });
@@ -125,6 +146,9 @@ export function GameCanvas() {
         __inpeace: {
           session: () => session,
           pick: (x: number, y: number) => stage?.pickGround(x, y) ?? null,
+          speed: (scale: number) => {
+            timeScale = scale;
+          },
         },
       });
     }

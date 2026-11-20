@@ -5,9 +5,26 @@ import {
   decideMove,
   transition,
   type CameraView,
+  type FlowEvent,
   type FlowState,
 } from "./experienceFlow";
-import { firstPersonGaze } from "./firstPersonView";
+import {
+  SEATED_EYE_HEIGHT,
+  STANDING_EYE_HEIGHT,
+  firstPersonGaze,
+} from "./firstPersonView";
+import { startMass, stepMass, type MassState } from "./massDirector";
+import { MASS_END_NOTICE, SCENES, type LiturgyPart } from "./massScript";
+import {
+  actorPoses,
+  aisleSpotBeside,
+  gestureCameraOf,
+  gestureMotionOf,
+  pewStandSpot,
+  type ActorPose,
+  type GestureCamera,
+  type GestureMotion,
+} from "./massStaging";
 import { findPath, samplePath, type Path } from "./pathfinder";
 import { tapTarget, type TapHit } from "./tapTarget";
 import {
@@ -46,8 +63,11 @@ export type GameSession = {
   notice: Notice | null;
   waitingNotice: Notice | null;
   hintVisible: boolean;
-  seat: Seat | null;
-  seatedSeconds: number;
+  // 마지막으로 앉았던 자리. 일어선 뒤에도 남음
+  lastSeat: Seat | null;
+  // 지금 앉아 있으면 앉은 뒤 흐른 초, 아니면 null
+  seatedSeconds: number | null;
+  mass: MassState | null;
   // 순간 이동마다 1씩 늘어남. 화면은 이 값이 바뀌면 걸어오는 과정 없이 바로 세움
   snapCount: number;
 };
@@ -61,6 +81,16 @@ export type Hud = {
   notice: string | null;
   curtain: boolean;
   sitButton: boolean;
+  mass: MassHud | null;
+  exitHint: boolean;
+};
+
+export type MassHud = {
+  part: LiturgyPart;
+  scene: string;
+  index: number;
+  total: number;
+  subtitle: string | null;
 };
 
 export const RUN_NOTICE_SECONDS = 2.5;
@@ -68,6 +98,7 @@ export const ENTRY_NOTICE_SECONDS = 4;
 export const LEAVING_SECONDS = 0.22;
 export const ARRIVING_SECONDS = 0.3;
 export const SIT_SECONDS = 0.5;
+export const END_NOTICE_SECONDS = 6;
 
 export const HINT_TAP_TO_MOVE = "화면을 탭하면 걸어가요. 두 번 탭하면 뛰어요.";
 
@@ -90,8 +121,9 @@ export function createSession(): GameSession {
     notice: null,
     waitingNotice: null,
     hintVisible: true,
-    seat: null,
-    seatedSeconds: 0,
+    lastSeat: null,
+    seatedSeconds: null,
+    mass: null,
     snapCount: 0,
   };
 }
@@ -154,8 +186,9 @@ export function sitDown(session: GameSession): GameSession {
     notice: null,
     waitingNotice: null,
     hintVisible: false,
-    seat,
+    lastSeat: seat,
     seatedSeconds: 0,
+    mass: startMass(),
     snapCount: session.snapCount + 1,
   };
 }
@@ -172,6 +205,8 @@ export function passDoor(session: GameSession, door: Door): GameSession {
     move: null,
     notice: null,
     waitingNotice: null,
+    seatedSeconds: null,
+    mass: null,
     snapCount: session.snapCount + 1,
   };
   return result.notice ? showNotice(moved, result.notice, ENTRY_NOTICE_SECONDS, true) : moved;
@@ -216,11 +251,55 @@ function tickMove(session: GameSession, move: Move, deltaSeconds: number): GameS
   };
 }
 
+function standUpAfterMass(session: GameSession): GameSession {
+  const map = WORLD[session.place];
+  if (!session.lastSeat) return session;
+  const position = aisleSpotBeside(map, session.lastSeat);
+  const exit = map.doors[0]?.area;
+  const toward = exit
+    ? { x: (exit.minX + exit.maxX) / 2 - position.x, z: (exit.minZ + exit.maxZ) / 2 - position.z }
+    : { x: 0, z: 1 };
+  const length = Math.hypot(toward.x, toward.z) || 1;
+  const stood: GameSession = {
+    ...session,
+    position,
+    facing: { x: toward.x / length, z: toward.z / length },
+    seatedSeconds: null,
+    snapCount: session.snapCount + 1,
+  };
+  return showNotice(stood, MASS_END_NOTICE, END_NOTICE_SECONDS, true);
+}
+
+function applyMassEvent(session: GameSession, event: FlowEvent): GameSession {
+  const result = transition(session.flow, event);
+  if (!result.changed) return session;
+  const moved = { ...session, flow: result.state };
+  return event.type === "MASS_ENDED" ? standUpAfterMass(moved) : moved;
+}
+
+function tickMass(session: GameSession, deltaSeconds: number): GameSession {
+  if (!session.mass) return session;
+  const { state, events } = stepMass(session.mass, deltaSeconds);
+  const stepped = events.reduce(applyMassEvent, { ...session, mass: state });
+  const seat = stepped.lastSeat;
+  if (stepped.seatedSeconds === null || !seat) return stepped;
+  const stand = pewStandSpot(seat);
+  return {
+    ...stepped,
+    position: {
+      x: seat.position.x + (stand.x - seat.position.x) * state.standing,
+      z: seat.position.z + (stand.z - seat.position.z) * state.standing,
+    },
+  };
+}
+
 export function advance(session: GameSession, deltaSeconds: number): GameSession {
   const noticed = tickNotice(session, deltaSeconds);
-  const ticked = noticed.seat
-    ? { ...noticed, seatedSeconds: noticed.seatedSeconds + deltaSeconds }
-    : noticed;
+  const seated =
+    noticed.seatedSeconds === null
+      ? noticed
+      : { ...noticed, seatedSeconds: noticed.seatedSeconds + deltaSeconds };
+  const ticked = tickMass(seated, deltaSeconds);
   if (ticked.transit) return tickTransit(ticked, ticked.transit, deltaSeconds);
   if (ticked.move) return tickMove(ticked, ticked.move, deltaSeconds);
   return ticked;
@@ -232,17 +311,53 @@ export function gaitOf(session: GameSession): Gait {
 }
 
 export function sitAmountOf(session: GameSession): number {
-  return session.seat ? Math.min(1, session.seatedSeconds / SIT_SECONDS) : 0;
+  if (session.seatedSeconds === null) return 0;
+  const settled = Math.min(1, session.seatedSeconds / SIT_SECONDS);
+  return settled * (1 - (session.mass?.standing ?? 0));
 }
 
 // 앉는 모습을 3인칭으로 먼저 보여 준 뒤 1인칭으로 넘어감
 export function cameraViewOfSession(session: GameSession): CameraView {
-  if (session.seat && session.seatedSeconds < SIT_SECONDS) return "THIRD_PERSON_FOLLOW";
+  if (session.seatedSeconds !== null && session.seatedSeconds < SIT_SECONDS) {
+    return "THIRD_PERSON_FOLLOW";
+  }
   return cameraViewOf(session.flow);
 }
 
 export function gazeOf(session: GameSession): Vec2 | null {
-  return session.seat ? firstPersonGaze(WORLD[session.place], session.seat) : null;
+  if (session.seatedSeconds === null || !session.lastSeat) return null;
+  return firstPersonGaze(WORLD[session.place], session.lastSeat);
+}
+
+export function eyeHeightOf(session: GameSession): number {
+  const standing = session.mass?.standing ?? 0;
+  return SEATED_EYE_HEIGHT + (STANDING_EYE_HEIGHT - SEATED_EYE_HEIGHT) * standing;
+}
+
+export function gestureCameraOfSession(session: GameSession): GestureCamera | null {
+  if (session.flow !== "GESTURE" || !session.lastSeat) return null;
+  return gestureCameraOf(WORLD[session.place], session.lastSeat);
+}
+
+export function gestureOf(session: GameSession): GestureMotion | null {
+  return session.flow === "GESTURE" ? gestureMotionOf(session.mass) : null;
+}
+
+export function crowdOf(session: GameSession): ActorPose[] {
+  return actorPoses(WORLD[session.place], session.mass);
+}
+
+function massHudOf(session: GameSession): MassHud | null {
+  const mass = session.mass;
+  if (!mass || (session.flow !== "MASS" && session.flow !== "GESTURE")) return null;
+  const scene = SCENES[mass.scene];
+  return {
+    part: scene.part,
+    scene: scene.name,
+    index: mass.scene + 1,
+    total: SCENES.length,
+    subtitle: mass.leadIn > 0 ? null : scene.subtitle,
+  };
 }
 
 export function hudOf(session: GameSession): Hud {
@@ -252,5 +367,7 @@ export function hudOf(session: GameSession): Hud {
     notice: session.notice?.text ?? null,
     curtain: session.transit?.phase === "LEAVING",
     sitButton: seatInReach(session) !== null,
+    mass: massHudOf(session),
+    exitHint: session.flow === "POST_MASS" && session.place === "CHURCH",
   };
 }

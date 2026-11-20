@@ -17,6 +17,10 @@ import {
   hudOf,
   SIT_SECONDS,
   cameraViewOfSession,
+  crowdOf,
+  eyeHeightOf,
+  gestureCameraOfSession,
+  gestureOf,
   gazeOf,
   passDoor,
   showNotice,
@@ -27,7 +31,9 @@ import {
 } from "./session";
 import { firstPersonGaze } from "./firstPersonView";
 import type { TapHit } from "./tapTarget";
-import { WORLD, distance, findSeatNear, type Vec2 } from "./worldMap";
+import { WORLD, distance, findSeatNear, isWalkable, type Vec2 } from "./worldMap";
+import { MASS_END_NOTICE, SCENES } from "./massScript";
+import { SEATED_EYE_HEIGHT, STANDING_EYE_HEIGHT } from "./firstPersonView";
 
 const FRAME = 1 / 60;
 const frontDoor = WORLD.COURTYARD.doors[0];
@@ -281,7 +287,7 @@ describe("앉기", () => {
     const nearby = findSeatNear(WORLD.CHURCH, walking.position)!;
     const seated = sitDown(walking);
     expect(seated.flow).toBe("MASS");
-    expect(seated.seat).toBe(nearby);
+    expect(seated.lastSeat).toBe(nearby);
     expect(seated.position).toEqual(nearby.position);
     expect(seated.facing).toEqual(nearby.facing);
     expect(seated.move).toBeNull();
@@ -297,7 +303,7 @@ describe("앉기", () => {
   });
 
   it("신자석을 탭해 도착한 뒤 누르면 그 신자석에 앉음", () => {
-    expect(sitDown(besideSeat()).seat).toBe(seat);
+    expect(sitDown(besideSeat()).lastSeat).toBe(seat);
   });
 
   it("앉은 뒤에는 탭과 더블탭을 무시", () => {
@@ -353,5 +359,105 @@ describe("바로 세우기 번호", () => {
     expect(start.snapCount).toBe(0);
     expect(run(tapGround(start, ground(3, 5), false), 2).snapCount).toBe(0);
     expect(inChurch().snapCount).toBe(1);
+  });
+});
+
+describe("미사 진행과 종료", () => {
+  const seat = WORLD.CHURCH.seats.find((candidate) => candidate.id === "seat-3-R-0")!;
+  const seatedAt = () =>
+    sitDown(
+      runUntil(
+        tapGround(settledInChurch(), { point: { x: 4, z: 3 }, propId: seat.pewId }, false),
+        (s) => !s.move,
+      ),
+    );
+  const STEP = 1 / 30;
+  const runMass = (session: GameSession) => {
+    const seen: GameSession[] = [];
+    let current = session;
+    for (let t = 0; t < 200 && current.flow !== "POST_MASS"; t += STEP) {
+      current = advance(current, STEP);
+      seen.push(current);
+    }
+    return { end: current, seen };
+  };
+  const { end, seen } = runMass(seatedAt());
+
+  it("상단 장면 이름이 8개 순서대로 지나감", () => {
+    const names: string[] = [];
+    for (const s of seen) {
+      const scene = hudOf(s).mass?.scene;
+      if (scene && names[names.length - 1] !== scene) names.push(scene);
+    }
+    expect(names).toEqual(SCENES.map((scene) => scene.name));
+    const sample = hudOf(seen.find((s) => hudOf(s).mass?.index === 3)!).mass!;
+    expect(sample).toMatchObject({ part: "시작 예식", index: 3, total: 8 });
+    expect(sample.subtitle).toBe(SCENES[2].subtitle);
+  });
+
+  it("몸동작 시연은 흐름 상태 GESTURE로, 시연 카메라와 동작이 함께 나옴", () => {
+    const gestures = seen.filter((s) => s.flow === "GESTURE");
+    expect(gestures.length).toBeGreaterThan(0);
+    const kinds = [...new Set(gestures.map((s) => gestureOf(s)!.kind))];
+    expect(kinds).toEqual(["SIGN_OF_CROSS", "BREAST_STRIKE", "SMALL_CROSSES"]);
+    expect(gestures.every((s) => cameraViewOfSession(s) === "GESTURE_THIRD_PERSON")).toBe(true);
+    expect(gestures.every((s) => gestureCameraOfSession(s) !== null)).toBe(true);
+    expect(gestureCameraOfSession(seen[0])).toBeNull();
+  });
+
+  it("시연 중 탭과 문 통과는 무시", () => {
+    const gesture = seen.find((s) => s.flow === "GESTURE")!;
+    expect(tapGround(gesture, ground(0, 9), false)).toBe(gesture);
+    expect(passDoor(gesture, exitDoor)).toBe(gesture);
+  });
+
+  it("회중이 서면 눈 높이가 올라가고 앉으면 내려감", () => {
+    const standing = seen.find((s) => s.mass!.standing === 1)!;
+    expect(eyeHeightOf(standing)).toBeCloseTo(STANDING_EYE_HEIGHT);
+    expect(eyeHeightOf(seen[0])).toBeCloseTo(SEATED_EYE_HEIGHT);
+    expect(sitAmountOf(standing)).toBe(0);
+  });
+
+  it("마지막 장면 뒤 POST_MASS, 통로 쪽에 바로 세우고 3인칭, 종료 안내", () => {
+    expect(end.flow).toBe("POST_MASS");
+    expect(end.seatedSeconds).toBeNull();
+    expect(end.lastSeat).toBe(seat);
+    expect(sitAmountOf(end)).toBe(0);
+    expect(isWalkable(WORLD.CHURCH, end.position)).toBe(true);
+    expect(end.snapCount).toBe(seen[0].snapCount + 1);
+    expect(cameraViewOfSession(end)).toBe("THIRD_PERSON_FOLLOW");
+    expect(gazeOf(end)).toBeNull();
+    expect(hudOf(end)).toMatchObject({ notice: MASS_END_NOTICE, mass: null, exitHint: true });
+    expect(end.notice?.keep).toBe(true);
+    expect(end.facing.z).toBeGreaterThan(0);
+  });
+
+  it("미사가 끝나면 다시 걸을 수 있고 출입구로 나가면 앞마당", () => {
+    const walking = tapGround(end, ground(0, 10.8), false);
+    expect(walking.move).not.toBeNull();
+    const out = run(runUntil(walking, (s) => s.transit !== null), LEAVING_SECONDS + FRAME);
+    expect(out.place).toBe("COURTYARD");
+    expect(out.mass).toBeNull();
+    expect(crowdOf(out)).toEqual([]);
+  });
+
+  it("다시 들어와 다시 앉으면 첫 장면부터", () => {
+    const walking = tapGround(end, ground(0, 10.8), false);
+    const out = run(runUntil(walking, (s) => s.transit !== null), LEAVING_SECONDS + ARRIVING_SECONDS + FRAME);
+    const back = run(passDoor(out, frontDoor), ENTRY_NOTICE_SECONDS + FRAME);
+    expect(back.flow).toBe("CHURCH_PREP");
+    expect(crowdOf(back).some((pose) => pose.role === "PRIEST")).toBe(false);
+    const again = sitDown(
+      runUntil(tapGround(back, { point: { x: 4, z: 3 }, propId: seat.pewId }, false), (s) => !s.move),
+    );
+    expect(again.flow).toBe("MASS");
+    expect(again.mass).toMatchObject({ scene: 0, sceneElapsed: 0, ended: false });
+  });
+
+  it("미사 중에는 사제가 보이고 미사 뒤에도 사제석에 남음", () => {
+    expect(crowdOf(seen[100]).some((pose) => pose.role === "PRIEST")).toBe(true);
+    const priest = crowdOf(end).find((pose) => pose.role === "PRIEST")!;
+    const chair = WORLD.CHURCH.props.find((prop) => prop.kind === "PRIEST_CHAIR")!;
+    expect(distance(priest.position, chair.center)).toBeLessThan(1.2);
   });
 });

@@ -235,16 +235,23 @@ const PROP_BUILDERS: Record<PropKind, PropBuilder> = {
     ];
   },
 
-  // 신자는 북쪽 제대를 보고 앉으므로 등받이는 남쪽
-  PEW: (kit, prop) => {
+  // 신자는 북쪽 제대를 보고 앉으므로 등받이는 남쪽. 사용자가 앉을 수 있는 자리에는 방석
+  PEW: (kit, prop, map) => {
     const { center, size, height } = prop;
     const rect = rectOf(prop);
     const seat = height * 0.5;
     const back = 0.14;
-    return [
+    const parts = [
       kit.box(PALETTE.wood, [size.x - 0.06, seat, size.z - back], [center.x, seat / 2, center.z - back / 2]),
       slab(kit, PALETTE.woodDark, "S", rect.maxZ, [rect.minX, rect.maxX], height, back, -back),
     ];
+    for (const place of map.seats) {
+      if (place.pewId !== prop.id || place.occupant !== "PLAYER") continue;
+      parts.push(
+        kit.box(PALETTE.cushion, [0.56, 0.07, size.z - back - 0.1], [place.position.x, seat + 0.035, center.z - back / 2]),
+      );
+    }
+    return parts;
   },
 
   ALTAR: (kit, { center, size, height }) => [

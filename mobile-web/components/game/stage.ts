@@ -15,26 +15,42 @@ import {
   type Object3D,
 } from "three";
 import type { CameraView } from "@/game/experienceFlow";
+import type { ActorPose, GestureCamera, GestureMotion } from "@/game/massStaging";
 import type { Gait } from "@/game/session";
 import type { TapHit } from "@/game/tapTarget";
 import { WORLD, type PlaceId, type Vec2 } from "@/game/worldMap";
 import { createCameraRig, type CameraSubject } from "./cameraRig";
 import { createCharacterView } from "./characterView";
+import { createCrowdView } from "./crowdView";
+import { PLAYER_OUTFIT } from "./outfits";
+import { createShapeKit } from "./shapeKit";
 import { PALETTE } from "./palette";
 import { createPlaceView, type PlaceView } from "./placeView";
 
 const MAX_PIXEL_RATIO = 2;
 const MAX_FRAME_SECONDS = 0.1;
-// 1인칭으로 내려오는 도중 이만큼 넘어가면 머리가 화면 아래를 크게 덮기 시작하므로 숨김
+// 카메라가 머리 가까이 있는 동안은 머리가 화면 아래를 크게 덮으므로 숨김
 const HIDE_BODY_FROM = 0.3;
+const SHOW_BODY_FROM = 0.7;
+// 시연 카메라는 내 캐릭터 가까이에서 출발하므로 더 일찍 숨김
+const HIDE_BODY_FROM_DEMO = 0.1;
 
 export type Stage = {
   // 걸어오거나 도는 과정 없이 바로 세움. 장소가 바뀌면 원점이 달라지므로 카메라도 바로 붙임
   placeCharacter: (place: PlaceId, position: Vec2, facing: Vec2) => void;
-  setCharacterPose: (position: Vec2, facing: Vec2, gait: Gait, sit: number) => void;
+  setCharacterPose: (
+    position: Vec2,
+    facing: Vec2,
+    gait: Gait,
+    sit: number,
+    gesture: GestureMotion | null,
+  ) => void;
+  setCrowd: (poses: ActorPose[], gesture: GestureMotion | null) => void;
   setGoalMarker: (goal: Vec2 | null) => void;
-  // gaze는 1인칭에서 바라볼 바닥 좌표
-  setCameraView: (view: CameraView, gaze: Vec2 | null) => void;
+  setCameraView: (
+    view: CameraView,
+    framing: { gaze: Vec2 | null; eyeHeight: number; gestureCamera: GestureCamera | null },
+  ) => void;
   onFrame: (callback: (deltaSeconds: number) => void) => void;
   // 화면 좌표는 브라우저 창 기준 CSS 픽셀
   pickGround: (clientX: number, clientY: number) => TapHit | null;
@@ -61,12 +77,18 @@ export function createStage(container: HTMLElement): Stage {
   const camera = new PerspectiveCamera(58, 1, 0.1, 300);
   const cameraRig = createCameraRig(camera);
 
-  const character = createCharacterView();
+  // 사람 도형과 옷 재질은 내 캐릭터와 NPC가 함께 씀
+  const peopleKit = createShapeKit();
+  const character = createCharacterView(peopleKit, PLAYER_OUTFIT);
   scene.add(character.group);
+  const crowd = createCrowdView(peopleKit);
+  scene.add(crowd.group);
   const subject: CameraSubject = {
     position: { x: 0, z: 0 },
     facing: { x: 0, z: -1 },
     gaze: null,
+    eyeHeight: 1.5,
+    gestureCamera: null,
   };
 
   const markerGeometry = new RingGeometry(0.2, 0.32, 24);
@@ -99,14 +121,16 @@ export function createStage(container: HTMLElement): Stage {
     cameraRig.snap(subject);
   };
 
-  const setCharacterPose = (position: Vec2, facing: Vec2, gait: Gait, sit: number) => {
+  const setCharacterPose: Stage["setCharacterPose"] = (position, facing, gait, sit, gesture) => {
     subject.position = position;
     subject.facing = facing;
-    character.setPose(position, facing, gait, sit);
+    character.setPose(position, facing, gait, sit, gesture);
   };
 
-  const setCameraView = (view: CameraView, gaze: Vec2 | null) => {
-    subject.gaze = gaze;
+  const setCameraView: Stage["setCameraView"] = (view, framing) => {
+    subject.gaze = framing.gaze;
+    subject.eyeHeight = framing.eyeHeight;
+    subject.gestureCamera = framing.gestureCamera;
     cameraRig.setView(view);
   };
 
@@ -195,9 +219,14 @@ export function createStage(container: HTMLElement): Stage {
     lastTime = time;
     for (const callback of frameCallbacks) callback(delta);
     character.animate(delta);
+    crowd.animate(delta);
     cameraRig.update(subject, delta);
     const seen = cameraRig.progress();
-    character.group.visible = seen.view !== "FIRST_PERSON" || seen.amount < HIDE_BODY_FROM;
+    const hideFrom = seen.from === "GESTURE_THIRD_PERSON" ? HIDE_BODY_FROM_DEMO : HIDE_BODY_FROM;
+    const goingIn = seen.view === "FIRST_PERSON" && seen.amount >= hideFrom;
+    const comingOut =
+      seen.from === "FIRST_PERSON" && seen.view !== "FIRST_PERSON" && seen.amount < SHOW_BODY_FROM;
+    character.group.visible = !goingIn && !comingOut;
     revealCharacter();
     renderer.render(scene, camera);
   });
@@ -207,6 +236,7 @@ export function createStage(container: HTMLElement): Stage {
     setCharacterPose,
     setGoalMarker,
     setCameraView,
+    setCrowd: crowd.setPoses,
     onFrame: (callback) => {
       frameCallbacks.push(callback);
     },
@@ -218,6 +248,8 @@ export function createStage(container: HTMLElement): Stage {
       window.removeEventListener("resize", resize);
       placeView?.dispose();
       character.dispose();
+      crowd.dispose();
+      peopleKit.dispose();
       markerGeometry.dispose();
       markerMaterial.dispose();
       renderer.dispose();

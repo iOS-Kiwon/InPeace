@@ -37,4 +37,10 @@ describe("tapTarget", () => {
     expect(target).toEqual(frontOfSeat(church, seat));
     expect(findSeatNear(church, target)).toBe(seat);
   });
+
+  it("사용자 자리가 없는 신자석을 맞히면 가장 가까운 사용자 자리 앞으로", () => {
+    const seat = church.seats.find((candidate) => candidate.id === "seat-3-L-0")!;
+    const target = tapTarget(church, { point: { x: -3, z: 1.1 }, propId: "pew-2-L" });
+    expect(target).toEqual(frontOfSeat(church, seat));
+  });
 });

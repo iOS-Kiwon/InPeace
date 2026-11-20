@@ -1,10 +1,12 @@
 import {
+  distance,
   frontOfSeat,
   rectOf,
   type Door,
   type PlaceMap,
   type Prop,
   type Rect,
+  type Seat,
   type Vec2,
 } from "./worldMap";
 
@@ -54,7 +56,18 @@ export function tapTarget(map: PlaceMap, hit: TapHit): Vec2 {
   if (!prop) return hit.point;
   const door = doorBeside(map, prop);
   if (door) return centerOf(door.area);
-  // 신자석 어디를 탭해도 앉을 수 있는 자리 앞으로. 가장 가까운 빈 곳은 등받이 뒤일 수도 있음
-  const seat = map.seats.find((candidate) => candidate.pewId === prop.id && candidate.occupant === "PLAYER");
+  if (prop.kind !== "PEW") return hit.point;
+  // 신자석 어디를 탭해도 앉을 수 있는 자리 앞으로. 가장 가까운 빈 곳은 등받이 뒤일 수도 있고,
+  // 사용자 자리가 없는 신자석이면 왜 못 앉는지 알 수 없으므로 가장 가까운 사용자 자리로 보냄
+  const playerSeats = map.seats.filter((candidate) => candidate.occupant === "PLAYER");
+  const seat =
+    playerSeats.find((candidate) => candidate.pewId === prop.id) ??
+    playerSeats.reduce<Seat | null>(
+      (best, candidate) =>
+        !best || distance(candidate.position, hit.point) < distance(best.position, hit.point)
+          ? candidate
+          : best,
+      null,
+    );
   return seat ? frontOfSeat(map, seat) : hit.point;
 }

@@ -16,15 +16,38 @@ const bubble =
 export function GameHud({ hud, onSit }: { hud: Hud; onSit: () => void }) {
   const notice = useLastText(hud.notice);
   const hint = useLastText(hud.hint);
+  const mass = hud.mass;
 
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col items-center px-4">
-      <p
-        className="pointer-events-auto mt-3 max-w-full rounded-full bg-white/85 px-4 py-2 text-center break-keep text-[15px] font-semibold text-[#3a2c28] shadow-md"
-        style={{ touchAction: "manipulation" }}
-      >
-        {hud.place} · {hud.task}
-      </p>
+      {mass ? (
+        <div
+          className="pointer-events-auto mt-3 w-full max-w-[22rem] rounded-2xl bg-white/85 px-4 py-2 text-[#3a2c28] shadow-md"
+          style={{ touchAction: "manipulation" }}
+        >
+          <div className="flex items-baseline justify-between gap-3">
+            <p className="text-[15px] font-semibold break-keep">
+              <span className="text-[13px] font-medium opacity-70">{mass.part}</span> · {mass.scene}
+            </p>
+            <p className="shrink-0 text-[13px] font-medium tabular-nums opacity-70">
+              {mass.index} / {mass.total}
+            </p>
+          </div>
+          <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-[#3a2c28]/15">
+            <div
+              className="h-full rounded-full bg-[#c98f72] transition-[width] duration-500"
+              style={{ width: `${(mass.index / mass.total) * 100}%` }}
+            />
+          </div>
+        </div>
+      ) : (
+        <p
+          className="pointer-events-auto mt-3 max-w-full rounded-full bg-white/85 px-4 py-2 text-center break-keep text-[15px] font-semibold text-[#3a2c28] shadow-md"
+          style={{ touchAction: "manipulation" }}
+        >
+          {hud.place} · {hud.task}
+        </p>
+      )}
 
       <p
         role="status"
@@ -36,6 +59,20 @@ export function GameHud({ hud, onSit }: { hud: Hud; onSit: () => void }) {
       </p>
 
       <div className="mt-auto mb-10 flex flex-col items-center gap-3">
+        {mass?.subtitle && (
+          <p
+            className="pointer-events-auto max-w-[22rem] rounded-2xl bg-[#3a2c28]/80 px-4 py-2.5 text-center text-[15px] leading-snug break-keep text-white shadow-md"
+            style={{ touchAction: "manipulation" }}
+          >
+            {mass.subtitle}
+          </p>
+        )}
+        {hud.exitHint && (
+          // 글자 위를 탭해도 그쪽(출입구 쪽)으로 걸어가도록 탭을 막지 않음
+          <p className="pointer-events-none rounded-full bg-white/85 px-4 py-2 text-sm font-semibold text-[#3a2c28] shadow-md">
+            ↓ 출입구는 화면 아래쪽이에요
+          </p>
+        )}
         {hud.sitButton && (
           <button
             type="button"

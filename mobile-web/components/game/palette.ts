@@ -32,6 +32,10 @@ export const PALETTE = {
   eye: 0x3a2c28,
   cheek: 0xf2a3a0,
   goalMarker: 0xfff6d8,
+  alb: 0xfbf7ee,
+  stole: 0x6fa36a,
+  priestHair: 0x8a8178,
+  cushion: 0xc9584f,
 } as const;
 
 export function cssColor(hex: number): string {
