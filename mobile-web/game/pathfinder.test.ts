@@ -14,6 +14,7 @@ import {
   distance,
   findDoorAt,
   findSeatNear,
+  frontOfSeat,
   isWalkable,
   rectOf,
   type PlaceMap,
@@ -160,7 +161,7 @@ describe("길 찾기", () => {
     const entry = yard.doors[0].arrival;
     const playerSeats = church.seats.filter((seat) => seat.occupant === "PLAYER");
     for (const seat of playerSeats) {
-      const result = mustFind(church, entry, seat.position);
+      const result = mustFind(church, entry, frontOfSeat(church, seat));
       expect(findSeatNear(church, result.goal)).toBe(seat);
       expectClearOfObstacles(church, result.points);
     }

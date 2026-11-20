@@ -45,10 +45,12 @@ describe("classifyTap", () => {
 });
 
 describe("createTapReader", () => {
-  it("누르고 떼면 탭, 곧바로 또 그러면 더블탭", () => {
+  it("누르고 떼면 탭, 받아들인 탭 뒤 곧바로 또 그러면 더블탭", () => {
     const reader = createTapReader();
     reader.down(1, at(50, 50, 0));
-    expect(reader.up(1, at(51, 50, 0.08))).toEqual({ kind: "SINGLE", at: at(51, 50, 0.08) });
+    const first = reader.up(1, at(51, 50, 0.08));
+    expect(first).toEqual({ kind: "SINGLE", at: at(51, 50, 0.08) });
+    reader.accept(first!);
     reader.down(2, at(55, 52, 0.2));
     expect(reader.up(2, at(55, 52, 0.26))?.kind).toBe("DOUBLE");
   });
@@ -70,7 +72,15 @@ describe("createTapReader", () => {
     expect(reader.up(3, at(50, 50, 1.1))?.kind).toBe("SINGLE");
   });
 
-  it("버려진 탭은 더블탭 판정의 앞선 탭이 되지 않음", () => {
+  it("게임이 버린 탭 뒤 곧바로 탭해도 한 번 탭", () => {
+    const reader = createTapReader();
+    reader.down(1, at(50, 50, 0));
+    expect(reader.up(1, at(50, 50, 0.05))?.kind).toBe("SINGLE");
+    reader.down(2, at(52, 50, 0.2));
+    expect(reader.up(2, at(52, 50, 0.25))?.kind).toBe("SINGLE");
+  });
+
+  it("취소된 누름은 더블탭 판정의 앞선 탭이 되지 않음", () => {
     const reader = createTapReader();
     reader.down(1, at(50, 50, 0));
     reader.cancel(1);

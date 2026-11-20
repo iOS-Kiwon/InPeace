@@ -7,6 +7,7 @@ import {
   distance,
   findDoorAt,
   findSeatNear,
+  frontOfSeat,
   isWalkable,
   nearestWalkable,
   rectOf,
@@ -147,11 +148,26 @@ describe("신자석 자리", () => {
     }
   });
 
-  it("사용자 자리 근처에서는 그 자리를 찾고, 가장 가까운 자리를 고름", () => {
+  it("사용자 자리 앞에 서면 그 자리를 찾음", () => {
     for (const seat of playerSeats) {
-      const beside = nearestWalkable(church, seat.position)!;
+      const beside = frontOfSeat(church, seat);
+      expect(isWalkable(church, beside)).toBe(true);
       expect(distance(beside, seat.position)).toBeLessThanOrEqual(SIT_RANGE);
       expect(findSeatNear(church, beside)).toBe(seat);
+    }
+  });
+
+  it("신자석 사이에 서면 앉는 면이 이쪽을 향한 자리를 고름", () => {
+    const front = playerSeats.find((seat) => seat.id === "seat-3-R-0")!;
+    const back = playerSeats.find((seat) => seat.id === "seat-4-R-0")!;
+    const between = { x: front.position.x, z: (front.position.z + back.position.z) / 2 };
+    expect(distance(between, front.position)).toBeCloseTo(distance(between, back.position));
+    expect(findSeatNear(church, between)).toBe(back);
+  });
+
+  it("중앙 통로 한가운데에서는 좌우 어느 자리도 잡지 않음", () => {
+    for (const seat of playerSeats) {
+      expect(findSeatNear(church, { x: 0, z: seat.position.z })).toBeNull();
     }
   });
 

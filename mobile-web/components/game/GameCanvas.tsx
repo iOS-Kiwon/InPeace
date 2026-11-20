@@ -3,10 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import {
   advance,
+  cameraViewOfSession,
   createSession,
   gaitOf,
+  gazeOf,
   hudOf,
   passDoor,
+  sitAmountOf,
+  sitDown,
   tapGround,
   type GameSession,
   type Hud,
@@ -32,7 +36,8 @@ function sameHud(a: Hud, b: Hud): boolean {
     a.task === b.task &&
     a.hint === b.hint &&
     a.notice === b.notice &&
-    a.curtain === b.curtain
+    a.curtain === b.curtain &&
+    a.sitButton === b.sitButton
   );
 }
 
@@ -41,6 +46,7 @@ const INITIAL_HUD = hudOf(createSession());
 export function GameCanvas() {
   const containerRef = useRef<HTMLDivElement>(null);
   const [hud, setHud] = useState<Hud>(INITIAL_HUD);
+  const sitRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     const container = containerRef.current;
@@ -53,11 +59,11 @@ export function GameCanvas() {
 
     const show = (previous: GameSession | null) => {
       if (!stage) return;
-      if (previous === null || previous.place !== session.place) {
+      if (previous === null || previous.snapCount !== session.snapCount) {
         stage.placeCharacter(session.place, session.position, session.facing);
-      } else {
-        stage.setCharacterPose(session.position, session.facing, gaitOf(session));
       }
+      stage.setCharacterPose(session.position, session.facing, gaitOf(session), sitAmountOf(session));
+      stage.setCameraView(cameraViewOfSession(session), gazeOf(session));
       stage.setGoalMarker(session.move?.goal ?? null);
       const nextHud = hudOf(session);
       if (!sameHud(shownHud, nextHud)) {
@@ -86,6 +92,13 @@ export function GameCanvas() {
       if (!hit) return;
       const previous = session;
       session = tapGround(session, hit, tap.kind === "DOUBLE");
+      if (session === previous) return;
+      reader.accept(tap);
+      show(previous);
+    };
+    sitRef.current = () => {
+      const previous = session;
+      session = sitDown(session);
       show(previous);
     };
     const onCancel = (event: PointerEvent) => reader.cancel(event.pointerId);
@@ -118,6 +131,7 @@ export function GameCanvas() {
 
     return () => {
       cancelled = true;
+      sitRef.current = () => {};
       container.removeEventListener("pointerdown", onDown);
       container.removeEventListener("pointermove", onMove);
       container.removeEventListener("pointerup", onUp);
@@ -134,7 +148,7 @@ export function GameCanvas() {
         className="absolute inset-0"
         style={{ backgroundColor: cssColor(PALETTE.sky), touchAction: "none" }}
       />
-      <GameHud hud={hud} />
+      <GameHud hud={hud} onSit={() => sitRef.current()} />
     </div>
   );
 }

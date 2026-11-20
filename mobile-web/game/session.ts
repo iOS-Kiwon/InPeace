@@ -1,17 +1,23 @@
 import {
   INITIAL_FLOW_STATE,
+  canShowSitButton,
+  cameraViewOf,
   decideMove,
   transition,
+  type CameraView,
   type FlowState,
 } from "./experienceFlow";
+import { firstPersonGaze } from "./firstPersonView";
 import { findPath, samplePath, type Path } from "./pathfinder";
 import { tapTarget, type TapHit } from "./tapTarget";
 import {
   COURTYARD_START,
   WORLD,
   findDoorAt,
+  findSeatNear,
   type Door,
   type PlaceId,
+  type Seat,
   type Vec2,
 } from "./worldMap";
 
@@ -27,7 +33,8 @@ export type Transit =
   | { phase: "LEAVING"; remaining: number; door: Door }
   | { phase: "ARRIVING"; remaining: number };
 
-export type Notice = { text: string; remaining: number };
+// keep인 안내는 다른 안내에 덮여도 남은 시간을 기억했다가 다시 띄움
+export type Notice = { text: string; remaining: number; keep: boolean };
 
 export type GameSession = {
   flow: FlowState;
@@ -37,7 +44,12 @@ export type GameSession = {
   move: Move | null;
   transit: Transit | null;
   notice: Notice | null;
+  waitingNotice: Notice | null;
   hintVisible: boolean;
+  seat: Seat | null;
+  seatedSeconds: number;
+  // 순간 이동마다 1씩 늘어남. 화면은 이 값이 바뀌면 걸어오는 과정 없이 바로 세움
+  snapCount: number;
 };
 
 export type Gait = "IDLE" | "WALK" | "RUN";
@@ -48,12 +60,14 @@ export type Hud = {
   hint: string | null;
   notice: string | null;
   curtain: boolean;
+  sitButton: boolean;
 };
 
 export const RUN_NOTICE_SECONDS = 2.5;
 export const ENTRY_NOTICE_SECONDS = 4;
 export const LEAVING_SECONDS = 0.22;
 export const ARRIVING_SECONDS = 0.3;
+export const SIT_SECONDS = 0.5;
 
 export const HINT_TAP_TO_MOVE = "화면을 탭하면 걸어가요. 두 번 탭하면 뛰어요.";
 
@@ -74,8 +88,24 @@ export function createSession(): GameSession {
     move: null,
     transit: null,
     notice: null,
+    waitingNotice: null,
     hintVisible: true,
+    seat: null,
+    seatedSeconds: 0,
+    snapCount: 0,
   };
+}
+
+export function showNotice(
+  session: GameSession,
+  text: string,
+  seconds: number,
+  keep: boolean,
+): GameSession {
+  const notice: Notice = { text, remaining: seconds, keep };
+  if (keep) return { ...session, notice, waitingNotice: null };
+  const covered = session.notice?.keep ? session.notice : session.waitingNotice;
+  return { ...session, notice, waitingNotice: covered };
 }
 
 export function tapGround(session: GameSession, hit: TapHit, wantsRun: boolean): GameSession {
@@ -83,15 +113,15 @@ export function tapGround(session: GameSession, hit: TapHit, wantsRun: boolean):
   const decision = decideMove(session.flow, wantsRun);
   if (decision.kind === "BLOCKED") return session;
 
-  const notice =
+  const noticed =
     decision.kind === "WALK" && decision.notice
-      ? { text: decision.notice, remaining: RUN_NOTICE_SECONDS }
-      : session.notice;
+      ? showNotice(session, decision.notice, RUN_NOTICE_SECONDS, false)
+      : session;
   const gait = { speed: decision.speed, running: decision.kind === "RUN" };
 
   // 더블탭의 두 번째 탭은 같은 곳을 다시 찍은 것이므로 가던 길 그대로 속도만 바꿈
   if (wantsRun && session.move) {
-    return { ...session, move: { ...session.move, ...gait }, notice, hintVisible: false };
+    return { ...noticed, move: { ...session.move, ...gait }, hintVisible: false };
   }
 
   const map = WORLD[session.place];
@@ -99,34 +129,59 @@ export function tapGround(session: GameSession, hit: TapHit, wantsRun: boolean):
   if (!found.reachable) return session;
 
   return {
-    ...session,
+    ...noticed,
     move: { path: found.points, goal: found.goal, traveled: 0, ...gait },
-    notice,
     hintVisible: false,
   };
 }
 
-// 흐름 상태가 문 통과를 받아 주지 않으면 아무것도 바꾸지 않음
+function seatInReach(session: GameSession): Seat | null {
+  if (session.transit || !canShowSitButton(session.flow)) return null;
+  return findSeatNear(WORLD[session.place], session.position);
+}
+
+export function sitDown(session: GameSession): GameSession {
+  const seat = seatInReach(session);
+  if (!seat) return session;
+  const result = transition(session.flow, { type: "SIT_REQUESTED", nearPew: true });
+  if (!result.changed) return session;
+  return {
+    ...session,
+    flow: result.state,
+    position: seat.position,
+    facing: seat.facing,
+    move: null,
+    notice: null,
+    waitingNotice: null,
+    hintVisible: false,
+    seat,
+    seatedSeconds: 0,
+    snapCount: session.snapCount + 1,
+  };
+}
+
 export function passDoor(session: GameSession, door: Door): GameSession {
   const result = transition(session.flow, { type: "DOOR_PASSED" });
   if (!result.changed) return session;
-  return {
+  const moved: GameSession = {
     ...session,
     flow: result.state,
     place: door.to,
     position: door.arrival,
     facing: door.arrivalFacing,
     move: null,
-    notice: result.notice
-      ? { text: result.notice, remaining: ENTRY_NOTICE_SECONDS }
-      : null,
+    notice: null,
+    waitingNotice: null,
+    snapCount: session.snapCount + 1,
   };
+  return result.notice ? showNotice(moved, result.notice, ENTRY_NOTICE_SECONDS, true) : moved;
 }
 
-function tickNotice(notice: Notice | null, deltaSeconds: number): Notice | null {
-  if (!notice) return null;
-  const remaining = notice.remaining - deltaSeconds;
-  return remaining > 0 ? { ...notice, remaining } : null;
+function tickNotice(session: GameSession, deltaSeconds: number): GameSession {
+  if (!session.notice) return session;
+  const remaining = session.notice.remaining - deltaSeconds;
+  if (remaining > 0) return { ...session, notice: { ...session.notice, remaining } };
+  return { ...session, notice: session.waitingNotice, waitingNotice: null };
 }
 
 function tickTransit(session: GameSession, transit: Transit, deltaSeconds: number): GameSession {
@@ -162,7 +217,10 @@ function tickMove(session: GameSession, move: Move, deltaSeconds: number): GameS
 }
 
 export function advance(session: GameSession, deltaSeconds: number): GameSession {
-  const ticked = { ...session, notice: tickNotice(session.notice, deltaSeconds) };
+  const noticed = tickNotice(session, deltaSeconds);
+  const ticked = noticed.seat
+    ? { ...noticed, seatedSeconds: noticed.seatedSeconds + deltaSeconds }
+    : noticed;
   if (ticked.transit) return tickTransit(ticked, ticked.transit, deltaSeconds);
   if (ticked.move) return tickMove(ticked, ticked.move, deltaSeconds);
   return ticked;
@@ -173,11 +231,26 @@ export function gaitOf(session: GameSession): Gait {
   return session.move.running ? "RUN" : "WALK";
 }
 
+export function sitAmountOf(session: GameSession): number {
+  return session.seat ? Math.min(1, session.seatedSeconds / SIT_SECONDS) : 0;
+}
+
+// 앉는 모습을 3인칭으로 먼저 보여 준 뒤 1인칭으로 넘어감
+export function cameraViewOfSession(session: GameSession): CameraView {
+  if (session.seat && session.seatedSeconds < SIT_SECONDS) return "THIRD_PERSON_FOLLOW";
+  return cameraViewOf(session.flow);
+}
+
+export function gazeOf(session: GameSession): Vec2 | null {
+  return session.seat ? firstPersonGaze(WORLD[session.place], session.seat) : null;
+}
+
 export function hudOf(session: GameSession): Hud {
   return {
     ...HUD_TITLES[session.flow],
     hint: session.hintVisible ? HINT_TAP_TO_MOVE : null,
     notice: session.notice?.text ?? null,
     curtain: session.transit?.phase === "LEAVING",
+    sitButton: seatInReach(session) !== null,
   };
 }

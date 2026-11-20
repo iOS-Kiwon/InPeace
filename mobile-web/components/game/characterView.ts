@@ -6,13 +6,17 @@ import { createShapeKit } from "./shapeKit";
 
 export type CharacterView = {
   group: Group;
-  setPose: (position: Vec2, facing: Vec2, gait: Gait) => void;
+  // sit은 0(서 있음)에서 1(다 앉음)까지
+  setPose: (position: Vec2, facing: Vec2, gait: Gait, sit: number) => void;
   snapPose: (position: Vec2, facing: Vec2) => void;
   animate: (deltaSeconds: number) => void;
   dispose: () => void;
 };
 
 const TURN_SHARPNESS = 14;
+const HIP_HEIGHT = 0.4;
+// 앞으로 뻗은 다리 아랫면이 신자석 앉는 면(0.45m)에 닿는 높이
+const SIT_LIFT = 0.13;
 const BOUNCE: Record<Gait, { steps: number; height: number }> = {
   IDLE: { steps: 0, height: 0 },
   WALK: { steps: 2.2, height: 0.06 },
@@ -39,9 +43,10 @@ export function createCharacterView(): CharacterView {
 
   // 앉은 자세에서 다리와 상체를 따로 움직일 수 있게 나눠 둠. 앞쪽은 +z
   const legs = new Group();
+  legs.position.y = HIP_HEIGHT;
   legs.add(
-    kit.cylinder(PALETTE.trousers, [0.17, 0.4, 0.17], [-0.11, 0.2, 0]),
-    kit.cylinder(PALETTE.trousers, [0.17, 0.4, 0.17], [0.11, 0.2, 0]),
+    kit.cylinder(PALETTE.trousers, [0.17, HIP_HEIGHT, 0.17], [-0.11, -HIP_HEIGHT / 2, 0]),
+    kit.cylinder(PALETTE.trousers, [0.17, HIP_HEIGHT, 0.17], [0.11, -HIP_HEIGHT / 2, 0]),
   );
 
   const upper = new Group();
@@ -63,13 +68,15 @@ export function createCharacterView(): CharacterView {
   let targetYaw = 0;
   let gait: Gait = "IDLE";
   let stepPhase = 0;
+  let sitAmount = 0;
 
   return {
     group,
-    setPose: (position, facing, nextGait) => {
+    setPose: (position, facing, nextGait, sit) => {
       group.position.set(position.x, 0, position.z);
       targetYaw = yawOf(facing);
       gait = nextGait;
+      sitAmount = sit * sit * (3 - 2 * sit);
     },
     snapPose: (position, facing) => {
       group.position.set(position.x, 0, position.z);
@@ -83,7 +90,8 @@ export function createCharacterView(): CharacterView {
 
       const bounce = BOUNCE[gait];
       stepPhase = bounce.steps === 0 ? 0 : stepPhase + deltaSeconds * bounce.steps * Math.PI;
-      body.position.y = Math.abs(Math.sin(stepPhase)) * bounce.height;
+      body.position.y = Math.abs(Math.sin(stepPhase)) * bounce.height + SIT_LIFT * sitAmount;
+      legs.rotation.x = (-Math.PI / 2) * sitAmount;
     },
     dispose: () => {
       group.removeFromParent();

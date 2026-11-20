@@ -13,7 +13,7 @@ function useLastText(text: string | null): string {
 const bubble =
   "pointer-events-auto rounded-2xl bg-[#3a2c28]/75 px-4 py-2 text-center break-keep text-white shadow-md backdrop-blur-sm transition-opacity duration-300";
 
-export function GameHud({ hud }: { hud: Hud }) {
+export function GameHud({ hud, onSit }: { hud: Hud; onSit: () => void }) {
   const notice = useLastText(hud.notice);
   const hint = useLastText(hud.hint);
 
@@ -35,13 +35,25 @@ export function GameHud({ hud }: { hud: Hud }) {
         {notice}
       </p>
 
-      <p
-        aria-hidden={hud.hint === null}
-        className={`${bubble} mt-auto mb-10 max-w-[22rem] text-sm ${hud.hint ? "opacity-100" : "pointer-events-none opacity-0"}`}
-        style={{ touchAction: "manipulation" }}
-      >
-        {hint}
-      </p>
+      <div className="mt-auto mb-10 flex flex-col items-center gap-3">
+        {hud.sitButton && (
+          <button
+            type="button"
+            onClick={onSit}
+            className="pointer-events-auto min-h-14 min-w-36 rounded-full bg-[#3a2c28] px-8 text-lg font-bold text-white shadow-lg active:scale-95"
+            style={{ touchAction: "manipulation" }}
+          >
+            앉기
+          </button>
+        )}
+        <p
+          aria-hidden={hud.hint === null}
+          className={`${bubble} max-w-[22rem] text-sm ${hud.hint ? "opacity-100" : "pointer-events-none opacity-0"}`}
+          style={{ touchAction: "manipulation" }}
+        >
+          {hint}
+        </p>
+      </div>
 
       <div
         className={`pointer-events-none absolute inset-0 bg-black transition-opacity duration-200 ${hud.curtain ? "opacity-100" : "opacity-0"}`}

@@ -1,6 +1,14 @@
-import { rectOf, type Door, type PlaceMap, type Prop, type Rect, type Vec2 } from "./worldMap";
+import {
+  frontOfSeat,
+  rectOf,
+  type Door,
+  type PlaceMap,
+  type Prop,
+  type Rect,
+  type Vec2,
+} from "./worldMap";
 
-// 화면 점에서 쏜 선이 처음 맞은 곳. 소품을 맞혔으면 그 소품 id, 바닥·벽·하늘이면 null
+// 탭한 화면 점의 바닥 좌표와 맞힌 소품 id
 export type TapHit = { point: Vec2; propId: string | null };
 
 const TOUCH = 1e-6;
@@ -43,6 +51,10 @@ export function tapTarget(map: PlaceMap, hit: TapHit): Vec2 {
   const prop =
     map.props.find((candidate) => candidate.id === hit.propId) ??
     map.props.find((candidate) => candidate.blocks && contains(rectOf(candidate), onFloor));
-  const door = prop ? doorBeside(map, prop) : null;
-  return door ? centerOf(door.area) : hit.point;
+  if (!prop) return hit.point;
+  const door = doorBeside(map, prop);
+  if (door) return centerOf(door.area);
+  // 신자석 어디를 탭해도 앉을 수 있는 자리 앞으로. 가장 가까운 빈 곳은 등받이 뒤일 수도 있음
+  const seat = map.seats.find((candidate) => candidate.pewId === prop.id && candidate.occupant === "PLAYER");
+  return seat ? frontOfSeat(map, seat) : hit.point;
 }

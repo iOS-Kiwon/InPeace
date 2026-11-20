@@ -25,13 +25,16 @@ import { createPlaceView, type PlaceView } from "./placeView";
 
 const MAX_PIXEL_RATIO = 2;
 const MAX_FRAME_SECONDS = 0.1;
+// 1인칭으로 내려오는 도중 이만큼 넘어가면 머리가 화면 아래를 크게 덮기 시작하므로 숨김
+const HIDE_BODY_FROM = 0.3;
 
 export type Stage = {
-  // 장소마다 원점이 달라 카메라가 이전 장소 좌표에서 따라오지 않게 바로 붙임
+  // 걸어오거나 도는 과정 없이 바로 세움. 장소가 바뀌면 원점이 달라지므로 카메라도 바로 붙임
   placeCharacter: (place: PlaceId, position: Vec2, facing: Vec2) => void;
-  setCharacterPose: (position: Vec2, facing: Vec2, gait: Gait) => void;
+  setCharacterPose: (position: Vec2, facing: Vec2, gait: Gait, sit: number) => void;
   setGoalMarker: (goal: Vec2 | null) => void;
-  setCameraView: (view: CameraView) => void;
+  // gaze는 1인칭에서 바라볼 바닥 좌표
+  setCameraView: (view: CameraView, gaze: Vec2 | null) => void;
   onFrame: (callback: (deltaSeconds: number) => void) => void;
   // 화면 좌표는 브라우저 창 기준 CSS 픽셀
   pickGround: (clientX: number, clientY: number) => TapHit | null;
@@ -60,7 +63,11 @@ export function createStage(container: HTMLElement): Stage {
 
   const character = createCharacterView();
   scene.add(character.group);
-  const subject: CameraSubject = { position: { x: 0, z: 0 }, facing: { x: 0, z: -1 } };
+  const subject: CameraSubject = {
+    position: { x: 0, z: 0 },
+    facing: { x: 0, z: -1 },
+    gaze: null,
+  };
 
   const markerGeometry = new RingGeometry(0.2, 0.32, 24);
   markerGeometry.rotateX(-Math.PI / 2);
@@ -76,23 +83,31 @@ export function createStage(container: HTMLElement): Stage {
   scene.add(marker);
 
   let placeView: PlaceView | null = null;
+  let shownPlace: PlaceId | null = null;
 
   const placeCharacter = (place: PlaceId, position: Vec2, facing: Vec2) => {
-    placeView?.dispose();
-    placeView = createPlaceView(WORLD[place]);
-    background.set(placeView.background);
-    scene.add(placeView.group);
-
     subject.position = position;
     subject.facing = facing;
     character.snapPose(position, facing);
+    if (place === shownPlace) return;
+
+    placeView?.dispose();
+    placeView = createPlaceView(WORLD[place]);
+    shownPlace = place;
+    background.set(placeView.background);
+    scene.add(placeView.group);
     cameraRig.snap(subject);
   };
 
-  const setCharacterPose = (position: Vec2, facing: Vec2, gait: Gait) => {
+  const setCharacterPose = (position: Vec2, facing: Vec2, gait: Gait, sit: number) => {
     subject.position = position;
     subject.facing = facing;
-    character.setPose(position, facing, gait);
+    character.setPose(position, facing, gait, sit);
+  };
+
+  const setCameraView = (view: CameraView, gaze: Vec2 | null) => {
+    subject.gaze = gaze;
+    cameraRig.setView(view);
   };
 
   const setGoalMarker = (goal: Vec2 | null) => {
@@ -181,6 +196,8 @@ export function createStage(container: HTMLElement): Stage {
     for (const callback of frameCallbacks) callback(delta);
     character.animate(delta);
     cameraRig.update(subject, delta);
+    const seen = cameraRig.progress();
+    character.group.visible = seen.view !== "FIRST_PERSON" || seen.amount < HIDE_BODY_FROM;
     revealCharacter();
     renderer.render(scene, camera);
   });
@@ -189,7 +206,7 @@ export function createStage(container: HTMLElement): Stage {
     placeCharacter,
     setCharacterPose,
     setGoalMarker,
-    setCameraView: cameraRig.setView,
+    setCameraView,
     onFrame: (callback) => {
       frameCallbacks.push(callback);
     },

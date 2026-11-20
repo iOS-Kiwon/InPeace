@@ -1,4 +1,4 @@
-import { Group, Mesh, MeshStandardMaterial, type Object3D } from "three";
+import { Group, Mesh, MeshStandardMaterial, PlaneGeometry, type Object3D } from "three";
 import {
   rectOf,
   type Door,
@@ -105,6 +105,16 @@ function buildGround(kit: ShapeKit, map: PlaceMap, group: Group) {
     kit.box(PALETTE.grassOutside, [200, 0.1, 200], [floor.cx, -0.1, floor.cz]),
     kit.box(PALETTE.grass, [floor.x, 0.1, floor.z], [floor.cx, -0.05, floor.cz]),
   );
+}
+
+// 아래만 보이는 판이라 위에서 내려다보는 3인칭에서는 보이지 않고 앉아서 올려다볼 때만 보임
+function buildCeiling(kit: ShapeKit, map: PlaceMap, group: Group) {
+  const floor = span(map.floor);
+  const plane = kit.track(new PlaneGeometry(floor.x + WALL_THICKNESS * 2, floor.z + WALL_THICKNESS * 2));
+  plane.rotateX(Math.PI / 2);
+  const ceiling = new Mesh(plane, kit.material(PALETTE.ceiling));
+  ceiling.position.set(floor.cx, WALL_HEIGHT.N, floor.cz);
+  group.add(ceiling);
 }
 
 function buildWalls(kit: ShapeKit, map: PlaceMap, group: Group) {
@@ -276,7 +286,10 @@ export function createPlaceView(map: PlaceMap): PlaceView {
   const group = new Group();
 
   buildGround(kit, map, group);
-  if (map.walled) buildWalls(kit, map, group);
+  if (map.walled) {
+    buildWalls(kit, map, group);
+    buildCeiling(kit, map, group);
+  }
   for (const door of map.doors) buildDoor(kit, map, door, group);
   const meshesOf = new Map<string, Mesh[]>();
   for (const prop of map.props) {

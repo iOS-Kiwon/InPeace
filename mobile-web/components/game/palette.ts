@@ -20,6 +20,8 @@ export const PALETTE = {
   churchFloor: 0xe6d6bd,
   aisle: 0xc98b8b,
   wall: 0xf3e9d8,
+  // 아래를 향한 면이라 반구 조명의 어두운 땅빛을 받으므로 벽보다 밝게 둠
+  ceiling: 0xfffaf2,
   altar: 0xe9dcc3,
   altarCloth: 0xfffaf0,
   gold: 0xd9a95b,

@@ -31,6 +31,8 @@ export type TapReader = {
   down: (pointerId: number, point: ScreenPoint) => void;
   move: (pointerId: number, point: ScreenPoint) => void;
   up: (pointerId: number, point: ScreenPoint) => Tap | null;
+  // 게임이 받아들인 탭만 더블탭의 첫 탭이 될 수 있음
+  accept: (tap: Tap) => void;
   cancel: (pointerId: number) => void;
 };
 
@@ -61,9 +63,10 @@ export function createTapReader(): TapReader {
       const counted = press && !multiTouch && !press.dragged && isTap(press.down, point);
       release(pointerId);
       if (!counted) return null;
-      const kind = classifyTap(lastTap, point);
-      lastTap = point;
-      return { kind, at: point };
+      return { kind: classifyTap(lastTap, point), at: point };
+    },
+    accept: (tap) => {
+      lastTap = tap.at;
     },
     cancel: release,
   };

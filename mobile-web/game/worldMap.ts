@@ -53,7 +53,7 @@ export type PlaceMap = {
 
 // 좌표 단위는 미터. x는 오른쪽, z는 화면 앞쪽(남쪽)이 양수. 장소마다 원점이 따로임
 export const BODY_RADIUS = 0.35;
-export const SIT_RANGE = 2;
+export const SIT_RANGE = 1.5;
 
 const EPSILON = 1e-6;
 const NORTH: Vec2 = { x: 0, z: -1 };
@@ -114,16 +114,23 @@ const PEW_ROW_Z = [-3, -1, 1, 3, 5];
 const PEW_CENTER_X = 2.9;
 const PEW_WIDTH = 3.4;
 const SEAT_X = [1.7, 2.5, 3.3, 4.1];
-// "줄-좌우-칸" 형식. 칸 0이 중앙 통로 쪽이고 사용자 자리로 비워 둠
+// 세로 화면 1인칭에서 제대·독서대·사제석이 한 화면에 들어오는 뒤쪽 줄의 통로 쪽 칸만 사용자 자리
+const PLAYER_ROWS = new Set([3, 4]);
+// "줄-좌우-칸" 형식. 사용자 자리 앞줄의 통로 쪽에 두어야 1인칭 화면에 들어옴
 const NPC_SEAT_KEYS = new Set([
-  "0-L-1",
-  "0-R-2",
-  "1-L-2",
-  "1-R-1",
-  "2-L-1",
-  "2-R-3",
-  "3-L-3",
-  "3-R-1",
+  "0-L-0",
+  "0-L-2",
+  "0-R-1",
+  "0-R-3",
+  "1-L-1",
+  "1-R-0",
+  "1-R-2",
+  "2-L-0",
+  "2-L-3",
+  "2-R-0",
+  "2-R-2",
+  "3-L-2",
+  "3-R-3",
 ]);
 
 const pews: Prop[] = [];
@@ -135,7 +142,8 @@ PEW_ROW_Z.forEach((z, row) => {
     pews.push(prop(pewId, "PEW", [sign * PEW_CENTER_X, z], [PEW_WIDTH, 0.7], 0.9));
     SEAT_X.forEach((x, slot) => {
       const key = `${row}-${side}-${slot}`;
-      const occupant = slot === 0 ? "PLAYER" : NPC_SEAT_KEYS.has(key) ? "NPC" : null;
+      const occupant =
+        slot === 0 && PLAYER_ROWS.has(row) ? "PLAYER" : NPC_SEAT_KEYS.has(key) ? "NPC" : null;
       if (!occupant) return;
       seats.push({
         id: `seat-${key}`,
@@ -156,8 +164,8 @@ const CHURCH: PlaceMap = {
     prop("aisle", "AISLE", [0, 2.5], [2, 17], 0.02, false),
     prop("cross", "CROSS", [0, -10.9], [1.4, 0.2], 2.4, false),
     prop("altar", "ALTAR", [0, -7.5], [2.4, 1.1], 1),
-    prop("ambo", "AMBO", [-2.8, -6.2], [0.8, 0.8], 1.2),
-    prop("priest-chair", "PRIEST_CHAIR", [3, -9], [0.9, 0.9], 1.3),
+    prop("ambo", "AMBO", [-2.4, -6.8], [0.8, 0.8], 1.2),
+    prop("priest-chair", "PRIEST_CHAIR", [2.4, -9], [0.9, 0.9], 1.3),
     ...pews,
   ],
   doors: [
@@ -267,14 +275,28 @@ export function findDoorAt(map: PlaceMap, point: Vec2): Door | null {
   return map.doors.find((door) => contains(door.area, point)) ?? null;
 }
 
+// 자리가 붙은 신자석 앞, 몸이 닿지 않는 가장 가까운 곳
+export function frontOfSeat(map: PlaceMap, seat: Seat): Vec2 {
+  const pew = map.props.find((candidate) => candidate.id === seat.pewId);
+  const reach = (pew ? Math.abs(pew.size.x * seat.facing.x) + Math.abs(pew.size.z * seat.facing.z) : 0) / 2 + BODY_RADIUS;
+  return {
+    x: seat.position.x + seat.facing.x * reach,
+    z: seat.position.z + seat.facing.z * reach,
+  };
+}
+
+// 신자석 사이에 서면 앞뒤 자리가 같은 거리가 되므로, 앉는 면이 이쪽을 향한 자리를 먼저 고름
 export function findSeatNear(map: PlaceMap, point: Vec2): Seat | null {
+  const rank = (seat: Seat) => {
+    const inFront =
+      (point.x - seat.position.x) * seat.facing.x + (point.z - seat.position.z) * seat.facing.z > 0;
+    return (inFront ? 0 : SIT_RANGE * 2) + distance(seat.position, point);
+  };
   let best: Seat | null = null;
   for (const seat of map.seats) {
     if (seat.occupant !== "PLAYER") continue;
     if (distance(seat.position, point) > SIT_RANGE) continue;
-    if (!best || distance(seat.position, point) < distance(best.position, point)) {
-      best = seat;
-    }
+    if (!best || rank(seat) < rank(best)) best = seat;
   }
   return best;
 }
