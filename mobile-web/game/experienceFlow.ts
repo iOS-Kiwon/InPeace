@@ -86,7 +86,7 @@ export function cameraViewOf(state: FlowState): CameraView {
   return RULES[state].camera;
 }
 
-// 신자석과의 거리 조건은 포함하지 않음. 거리는 SIT_REQUESTED의 nearPew로 받음
+// 신자석과의 거리 조건은 포함하지 않음
 export function canShowSitButton(state: FlowState): boolean {
   return RULES[state].sitButton;
 }
