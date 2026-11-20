@@ -10,6 +10,5 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["game/**/*.test.ts"],
-    passWithNoTests: true,
   },
 });
