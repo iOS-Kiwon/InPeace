@@ -1,27 +1,46 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { COURTYARD_START, WORLD } from "@/game/worldMap";
+import { useEffect, useRef, useState } from "react";
+import {
+  advance,
+  createSession,
+  gaitOf,
+  hudOf,
+  passDoor,
+  tapGround,
+  type GameSession,
+  type Hud,
+} from "@/game/session";
+import { createTapReader } from "@/game/tapGesture";
+import { WORLD } from "@/game/worldMap";
+import { GameHud } from "./GameHud";
 import { PALETTE, cssColor } from "./palette";
-import type { Stage, StageStart } from "./stage";
+import type { Stage } from "./stage";
 
-// 개발 서버에서 주소 뒤에 ?place=church 를 붙이면 성당 내부에서 시작
-function readStart(): StageStart {
+// 개발 서버에서 주소 뒤에 ?place=church 를 붙이면 정문을 지나 들어온 상태로 시작
+function readStart(): GameSession {
+  const session = createSession();
   const wantsChurch =
     process.env.NODE_ENV !== "production" &&
     new URLSearchParams(window.location.search).get("place") === "church";
-  if (!wantsChurch) return { place: "COURTYARD", ...COURTYARD_START };
-
-  const entrance = WORLD.COURTYARD.doors[0];
-  return {
-    place: entrance.to,
-    position: entrance.arrival,
-    facing: entrance.arrivalFacing,
-  };
+  return wantsChurch ? passDoor(session, WORLD.COURTYARD.doors[0]) : session;
 }
+
+function sameHud(a: Hud, b: Hud): boolean {
+  return (
+    a.place === b.place &&
+    a.task === b.task &&
+    a.hint === b.hint &&
+    a.notice === b.notice &&
+    a.curtain === b.curtain
+  );
+}
+
+const INITIAL_HUD = hudOf(createSession());
 
 export function GameCanvas() {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [hud, setHud] = useState<Hud>(INITIAL_HUD);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -29,24 +48,93 @@ export function GameCanvas() {
 
     let cancelled = false;
     let stage: Stage | null = null;
+    let session = readStart();
+    let shownHud = INITIAL_HUD;
+
+    const show = (previous: GameSession | null) => {
+      if (!stage) return;
+      if (previous === null || previous.place !== session.place) {
+        stage.placeCharacter(session.place, session.position, session.facing);
+      } else {
+        stage.setCharacterPose(session.position, session.facing, gaitOf(session));
+      }
+      stage.setGoalMarker(session.move?.goal ?? null);
+      const nextHud = hudOf(session);
+      if (!sameHud(shownHud, nextHud)) {
+        shownHud = nextHud;
+        setHud(nextHud);
+      }
+    };
+
+    const reader = createTapReader();
+    const pointAt = (event: PointerEvent) => ({
+      x: event.clientX,
+      y: event.clientY,
+      time: event.timeStamp / 1000,
+    });
+    const onDown = (event: PointerEvent) => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      // 손가락이 HUD 위에서 떨어져도 떼는 이벤트를 놓치지 않게 붙잡아 둠
+      container.setPointerCapture(event.pointerId);
+      reader.down(event.pointerId, pointAt(event));
+    };
+    const onMove = (event: PointerEvent) => reader.move(event.pointerId, pointAt(event));
+    const onUp = (event: PointerEvent) => {
+      const tap = reader.up(event.pointerId, pointAt(event));
+      if (!tap || !stage) return;
+      const hit = stage.pickGround(tap.at.x, tap.at.y);
+      if (!hit) return;
+      const previous = session;
+      session = tapGround(session, hit, tap.kind === "DOUBLE");
+      show(previous);
+    };
+    const onCancel = (event: PointerEvent) => reader.cancel(event.pointerId);
+
+    container.addEventListener("pointerdown", onDown);
+    container.addEventListener("pointermove", onMove);
+    container.addEventListener("pointerup", onUp);
+    container.addEventListener("pointercancel", onCancel);
 
     // three.js를 서버 렌더링 묶음과 첫 화면 스크립트에서 빼려고 마운트 뒤에 불러옴
     import("./stage").then(({ createStage }) => {
       if (cancelled) return;
-      stage = createStage(container, readStart());
+      stage = createStage(container);
+      show(null);
+      stage.onFrame((deltaSeconds) => {
+        const previous = session;
+        session = advance(session, deltaSeconds);
+        show(previous);
+      });
     });
+
+    if (process.env.NODE_ENV !== "production") {
+      Object.assign(window, {
+        __inpeace: {
+          session: () => session,
+          pick: (x: number, y: number) => stage?.pickGround(x, y) ?? null,
+        },
+      });
+    }
 
     return () => {
       cancelled = true;
+      container.removeEventListener("pointerdown", onDown);
+      container.removeEventListener("pointermove", onMove);
+      container.removeEventListener("pointerup", onUp);
+      container.removeEventListener("pointercancel", onCancel);
       stage?.dispose();
+      if (process.env.NODE_ENV !== "production") Reflect.deleteProperty(window, "__inpeace");
     };
   }, []);
 
   return (
-    <div
-      ref={containerRef}
-      className="h-full w-full"
-      style={{ backgroundColor: cssColor(PALETTE.sky) }}
-    />
+    <div className="relative h-full w-full select-none">
+      <div
+        ref={containerRef}
+        className="absolute inset-0"
+        style={{ backgroundColor: cssColor(PALETTE.sky), touchAction: "none" }}
+      />
+      <GameHud hud={hud} />
+    </div>
   );
 }

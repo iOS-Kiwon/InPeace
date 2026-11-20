@@ -1,4 +1,4 @@
-import { Group, type Object3D } from "three";
+import { Group, Mesh, MeshStandardMaterial, type Object3D } from "three";
 import {
   rectOf,
   type Door,
@@ -13,8 +13,13 @@ import { createShapeKit, type ShapeKit } from "./shapeKit";
 export type PlaceView = {
   group: Group;
   background: number;
+  setSeeThrough: (propIds: ReadonlySet<string>) => void;
   dispose: () => void;
 };
+
+const SEE_THROUGH_OPACITY = 0.35;
+// 캐릭터 키보다 낮은 소품은 몸 일부만 가리므로 비치게 하지 않음
+const SEE_THROUGH_MIN_HEIGHT = 1.7;
 
 type Side = "N" | "S" | "W" | "E";
 
@@ -175,7 +180,7 @@ const PROP_BUILDERS: Record<PropKind, PropBuilder> = {
   },
 
   TREE: (kit, { center, size, height }) => {
-    const crown = Math.max(size.x, size.z) * 1.9;
+    const crown = Math.max(size.x, size.z) * 1.4;
     return [
       kit.cylinder(PALETTE.trunk, [size.x * 0.45, height * 0.5, size.z * 0.45], [center.x, height * 0.25, center.z]),
       kit.sphere(PALETTE.leaves, [crown, crown * 0.95, crown], [center.x, height * 0.5 + crown * 0.35, center.z]),
@@ -273,13 +278,39 @@ export function createPlaceView(map: PlaceMap): PlaceView {
   buildGround(kit, map, group);
   if (map.walled) buildWalls(kit, map, group);
   for (const door of map.doors) buildDoor(kit, map, door, group);
+  const meshesOf = new Map<string, Mesh[]>();
   for (const prop of map.props) {
-    group.add(...PROP_BUILDERS[prop.kind](kit, prop, map));
+    const parts = PROP_BUILDERS[prop.kind](kit, prop, map);
+    const meshes: Mesh[] = [];
+    for (const part of parts) {
+      part.userData.propId = prop.id;
+      part.traverse((node) => {
+        if (node instanceof Mesh) meshes.push(node);
+      });
+    }
+    if (prop.height >= SEE_THROUGH_MIN_HEIGHT) meshesOf.set(prop.id, meshes);
+    group.add(...parts);
   }
+
+  const solidOf = new Map<Mesh, MeshStandardMaterial>();
+  let seeThrough: ReadonlySet<string> = new Set();
+  const setSeeThrough = (propIds: ReadonlySet<string>) => {
+    for (const id of new Set([...seeThrough, ...propIds])) {
+      const fade = propIds.has(id);
+      if (fade === seeThrough.has(id)) continue;
+      for (const mesh of meshesOf.get(id) ?? []) {
+        const solid = solidOf.get(mesh) ?? (mesh.material as MeshStandardMaterial);
+        solidOf.set(mesh, solid);
+        mesh.material = fade ? kit.material(solid.color.getHex(), SEE_THROUGH_OPACITY) : solid;
+      }
+    }
+    seeThrough = new Set(propIds);
+  };
 
   return {
     group,
     background: map.walled ? PALETTE.churchBackdrop : PALETTE.sky,
+    setSeeThrough,
     dispose: () => {
       group.removeFromParent();
       kit.dispose();

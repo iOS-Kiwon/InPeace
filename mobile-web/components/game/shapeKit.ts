@@ -13,7 +13,7 @@ type Triple = [number, number, number];
 
 export type ShapeKit = ReturnType<typeof createShapeKit>;
 
-// 만든 GPU 자원을 전부 직접 기록해 두고 한꺼번에 해제. 장면을 훑어 찾는 방식은 Mesh가 아닌 것을 놓침
+// 만든 GPU 자원을 전부 직접 기록해 두고 한꺼번에 해제
 export function createShapeKit() {
   const owned = new Set<Disposable>();
   const track = <T extends Disposable>(item: T): T => {
@@ -57,6 +57,7 @@ export function createShapeKit() {
 
   return {
     track,
+    material,
     box: shape(unitBox),
     cylinder: shape(unitCylinder),
     sphere: shape(unitSphere),

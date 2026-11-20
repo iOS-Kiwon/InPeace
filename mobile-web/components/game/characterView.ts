@@ -1,13 +1,33 @@
 import { Group } from "three";
+import type { Gait } from "@/game/session";
 import { BODY_RADIUS, type Vec2 } from "@/game/worldMap";
 import { PALETTE } from "./palette";
 import { createShapeKit } from "./shapeKit";
 
 export type CharacterView = {
   group: Group;
-  setPose: (position: Vec2, facing: Vec2) => void;
+  setPose: (position: Vec2, facing: Vec2, gait: Gait) => void;
+  snapPose: (position: Vec2, facing: Vec2) => void;
+  animate: (deltaSeconds: number) => void;
   dispose: () => void;
 };
+
+const TURN_SHARPNESS = 14;
+const BOUNCE: Record<Gait, { steps: number; height: number }> = {
+  IDLE: { steps: 0, height: 0 },
+  WALK: { steps: 2.2, height: 0.06 },
+  RUN: { steps: 3.4, height: 0.1 },
+};
+
+const yawOf = (facing: Vec2) => Math.atan2(facing.x, facing.z);
+
+// -PI~PI 경계를 넘을 때 반대쪽으로 크게 도는 것을 막음
+function shortestTurn(from: number, to: number): number {
+  const turn = (to - from) % (Math.PI * 2);
+  if (turn > Math.PI) return turn - Math.PI * 2;
+  if (turn < -Math.PI) return turn + Math.PI * 2;
+  return turn;
+}
 
 export function createCharacterView(): CharacterView {
   const kit = createShapeKit();
@@ -36,13 +56,34 @@ export function createCharacterView(): CharacterView {
     kit.sphere(PALETTE.cheek, [0.1, 0.07, 0.05], [-0.22, 1.1, 0.24]),
     kit.sphere(PALETTE.cheek, [0.1, 0.07, 0.05], [0.22, 1.1, 0.24]),
   );
-  group.add(legs, upper);
+  const body = new Group();
+  body.add(legs, upper);
+  group.add(body);
+
+  let targetYaw = 0;
+  let gait: Gait = "IDLE";
+  let stepPhase = 0;
 
   return {
     group,
-    setPose: (position, facing) => {
+    setPose: (position, facing, nextGait) => {
       group.position.set(position.x, 0, position.z);
-      group.rotation.y = Math.atan2(facing.x, facing.z);
+      targetYaw = yawOf(facing);
+      gait = nextGait;
+    },
+    snapPose: (position, facing) => {
+      group.position.set(position.x, 0, position.z);
+      targetYaw = yawOf(facing);
+      group.rotation.y = targetYaw;
+      gait = "IDLE";
+    },
+    animate: (deltaSeconds) => {
+      const blend = 1 - Math.exp(-TURN_SHARPNESS * deltaSeconds);
+      group.rotation.y += shortestTurn(group.rotation.y, targetYaw) * blend;
+
+      const bounce = BOUNCE[gait];
+      stepPhase = bounce.steps === 0 ? 0 : stepPhase + deltaSeconds * bounce.steps * Math.PI;
+      body.position.y = Math.abs(Math.sin(stepPhase)) * bounce.height;
     },
     dispose: () => {
       group.removeFromParent();
