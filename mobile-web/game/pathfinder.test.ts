@@ -213,6 +213,10 @@ describe("경로 따라가기", () => {
     });
   });
 
+  it("간 거리가 음수면 시작 위치", () => {
+    expect(samplePath(corner, -2).position).toEqual({ x: 0, z: 0 });
+  });
+
   it("걷기 속도로 1초 뒤에는 그만큼 간 위치", () => {
     const sample = followPath(corner, WALK_SPEED, 1);
     expect(sample.position.x).toBeCloseTo(WALK_SPEED);

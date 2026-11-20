@@ -59,6 +59,25 @@ describe("맵 데이터", () => {
     }
   });
 
+  // nearestWalkable은 몸 두께만큼 키운 장애물끼리 겹치지 않는다는 전제로 가장 가까운 곳을 찾음
+  it("막는 소품끼리는 몸 두께 2배보다 넓게 떨어져 있음", () => {
+    for (const place of PLACES) {
+      const blocking = WORLD[place].props.filter((prop) => prop.blocks);
+      for (let i = 0; i < blocking.length; i++) {
+        for (let j = i + 1; j < blocking.length; j++) {
+          const a = rectOf(blocking[i]);
+          const b = rectOf(blocking[j]);
+          const gapX = Math.max(a.minX - b.maxX, b.minX - a.maxX);
+          const gapZ = Math.max(a.minZ - b.maxZ, b.minZ - a.maxZ);
+          const gap = Math.max(gapX, gapZ);
+          if (gap <= 2 * BODY_RADIUS) {
+            throw new Error(`${blocking[i].id}와 ${blocking[j].id} 사이가 ${gap}m`);
+          }
+        }
+      }
+    }
+  });
+
   it("앞마당 시작 위치는 갈 수 있는 곳이고 문 영역 밖", () => {
     expect(isWalkable(WORLD.COURTYARD, COURTYARD_START.position)).toBe(true);
     expect(findDoorAt(WORLD.COURTYARD, COURTYARD_START.position)).toBeNull();

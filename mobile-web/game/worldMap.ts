@@ -82,7 +82,7 @@ const COURTYARD: PlaceMap = {
   floor: { minX: -9, maxX: 9, minZ: -12, maxZ: 12 },
   walled: false,
   props: [
-    prop("facade", "CHURCH_FACADE", [0, -10], [14, 4], 7),
+    prop("facade", "CHURCH_FACADE", [0, -10], [14, 4], 5),
     prop("path", "PATH", [0, 2], [2.4, 20], 0.02, false),
     prop("tree-nw", "TREE", [-5, -4], [1.2, 1.2], 3.2),
     prop("tree-ne", "TREE", [5, -4], [1.2, 1.2], 3.2),

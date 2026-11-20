@@ -1,51 +1,65 @@
 import {
-  BoxGeometry,
   Color,
   DirectionalLight,
   HemisphereLight,
-  Mesh,
-  MeshStandardMaterial,
   PerspectiveCamera,
-  PlaneGeometry,
   Scene,
   WebGLRenderer,
 } from "three";
+import type { CameraView } from "@/game/experienceFlow";
+import { WORLD, type PlaceId, type Vec2 } from "@/game/worldMap";
+import { createCameraRig, type CameraSubject } from "./cameraRig";
+import { createCharacterView } from "./characterView";
+import { createPlaceView, type PlaceView } from "./placeView";
 
 const MAX_PIXEL_RATIO = 2;
-const SKY_COLOR = 0xbfe3f2;
-const GRASS_COLOR = 0x8fc27a;
+const MAX_FRAME_SECONDS = 0.1;
+
+export type StageStart = { place: PlaceId; position: Vec2; facing: Vec2 };
 
 export type Stage = {
+  showPlace: (place: PlaceId) => void;
+  setCharacterPose: (position: Vec2, facing: Vec2) => void;
+  setCameraView: (view: CameraView) => void;
+  // 장소 전환처럼 캐릭터가 순간 이동했을 때 따라오는 과정 없이 바로 붙임
+  snapCamera: () => void;
   dispose: () => void;
 };
 
-export function createStage(container: HTMLElement): Stage {
+export function createStage(container: HTMLElement, start: StageStart): Stage {
   const scene = new Scene();
-  scene.background = new Color(SKY_COLOR);
+  const background = new Color();
+  scene.background = background;
 
-  const camera = new PerspectiveCamera(50, 1, 0.1, 200);
-  camera.position.set(0, 7, 11);
-  camera.lookAt(0, 0.8, 0);
-
-  scene.add(new HemisphereLight(0xfff4dc, 0x6f8f5c, 1.1));
-  const sun = new DirectionalLight(0xffe2b0, 2.2);
-  sun.position.set(6, 10, 4);
+  scene.add(new HemisphereLight(0xfff4dc, 0xb9b29a, 2.1));
+  const sun = new DirectionalLight(0xffe2b0, 1.6);
+  sun.position.set(5, 12, 7);
   scene.add(sun);
 
-  const ground = new Mesh(
-    new PlaneGeometry(60, 60),
-    new MeshStandardMaterial({ color: GRASS_COLOR, roughness: 1 }),
-  );
-  ground.rotation.x = -Math.PI / 2;
-  scene.add(ground);
+  const camera = new PerspectiveCamera(58, 1, 0.1, 300);
+  const cameraRig = createCameraRig(camera);
 
-  const marker = new Mesh(
-    new BoxGeometry(1.2, 1.6, 1.2),
-    new MeshStandardMaterial({ color: 0xf2c9a0, roughness: 0.8 }),
-  );
-  marker.position.y = 0.8;
-  marker.rotation.y = Math.PI / 5;
-  scene.add(marker);
+  const character = createCharacterView();
+  scene.add(character.group);
+  const subject: CameraSubject = { position: start.position, facing: start.facing };
+
+  let placeView: PlaceView | null = null;
+  const showPlace = (place: PlaceId) => {
+    placeView?.dispose();
+    placeView = createPlaceView(WORLD[place]);
+    background.set(placeView.background);
+    scene.add(placeView.group);
+  };
+
+  const setCharacterPose = (position: Vec2, facing: Vec2) => {
+    subject.position = position;
+    subject.facing = facing;
+    character.setPose(position, facing);
+  };
+
+  showPlace(start.place);
+  setCharacterPose(start.position, start.facing);
+  cameraRig.snap(subject);
 
   const renderer = new WebGLRenderer({ antialias: true });
   const canvas = renderer.domElement;
@@ -71,23 +85,27 @@ export function createStage(container: HTMLElement): Stage {
   // 배율이 다른 모니터로 옮기면 크기는 그대로고 픽셀 비율만 바뀜
   window.addEventListener("resize", resize);
 
-  renderer.setAnimationLoop(() => {
+  let lastTime: number | null = null;
+  renderer.setAnimationLoop((time) => {
+    // 탭이 가려졌다 돌아오면 간격이 길어져 카메라가 튀므로 상한을 둠
+    const delta =
+      lastTime === null ? 0 : Math.min((time - lastTime) / 1000, MAX_FRAME_SECONDS);
+    lastTime = time;
+    cameraRig.update(subject, delta);
     renderer.render(scene, camera);
   });
 
   return {
+    showPlace,
+    setCharacterPose,
+    setCameraView: cameraRig.setView,
+    snapCamera: () => cameraRig.snap(subject),
     dispose: () => {
       renderer.setAnimationLoop(null);
       resizeObserver.disconnect();
       window.removeEventListener("resize", resize);
-      scene.traverse((object) => {
-        if (!(object instanceof Mesh)) return;
-        object.geometry.dispose();
-        const materials = Array.isArray(object.material)
-          ? object.material
-          : [object.material];
-        for (const material of materials) material.dispose();
-      });
+      placeView?.dispose();
+      character.dispose();
       renderer.dispose();
       // 브라우저의 WebGL 컨텍스트 개수 제한 때문에 가비지 컬렉션을 기다리지 않고 바로 반납
       renderer.forceContextLoss();
