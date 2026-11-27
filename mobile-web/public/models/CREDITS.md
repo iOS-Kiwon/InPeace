@@ -12,5 +12,5 @@
 | `castle-kit/` | Castle Kit | 2.0 |
 | `nature-kit/` | Nature Kit | 2.1 |
 
-- 파일 내용은 고치지 않았다. 색은 앱이 불러올 때 파스텔 규칙으로 다시 칠한다.
+- 파일 내용은 고치지 않았다. 색은 앱이 불러올 때 파스텔 규칙과 색표(`components/game/palette.ts`)로 다시 칠한다.
 - 쓰는 파일 목록은 `game/art/modelManifest.ts`에 있다.

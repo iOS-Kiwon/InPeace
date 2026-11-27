@@ -36,6 +36,7 @@ import { handAt, type BodySpot } from "@/game/massScript";
 import type { GestureMotion } from "@/game/massStaging";
 import type { Gait } from "@/game/session";
 import type { Vec2 } from "@/game/worldMap";
+import { castShadows } from "./lighting";
 import type { ModelLibrary } from "./modelLibrary";
 import { wearVestment } from "./vestments";
 
@@ -246,6 +247,9 @@ export function createCharacterView(library: ModelLibrary, look: Look): Characte
   forearm.visible = false;
   hand.visible = false;
   group.add(forearm, hand);
+  castShadows(body);
+  forearm.castShadow = true;
+  hand.castShadow = true;
 
   const shadowGeometry = new CircleGeometry(BODY_RADIUS, 20);
   shadowGeometry.rotateX(-Math.PI / 2);

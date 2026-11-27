@@ -2,10 +2,11 @@ import {
   Group,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
   PlaneGeometry,
+  type Material,
   type Object3D,
 } from "three";
+import { COURTYARD_ART_KINDS, courtyardDecor, propArt } from "@/game/art/courtyardLayout";
 import { CHARACTER_HEIGHT, SEAT_SURFACE_HEIGHT } from "@/game/bodyScale";
 import {
   rectOf,
@@ -15,6 +16,9 @@ import {
   type PropKind,
   type Rect,
 } from "@/game/worldMap";
+import { buildArt } from "./courtyardArt";
+import { receiveShadows } from "./lighting";
+import type { ModelLibrary } from "./modelLibrary";
 import { PALETTE } from "./palette";
 import { createShapeKit, type ShapeKit } from "./shapeKit";
 
@@ -152,12 +156,13 @@ function buildWalls(kit: ShapeKit, map: PlaceMap, group: Group) {
   }
 }
 
-function buildDoor(kit: ShapeKit, map: PlaceMap, door: Door, group: Group) {
+// framed면 문틀과 문짝은 소품 그림이 그림
+function buildDoor(kit: ShapeKit, map: PlaceMap, door: Door, group: Group, framed: boolean) {
   const area = span(door.area);
   group.add(kit.box(PALETTE.doorMat, [area.x, 0.04, area.z], [area.cx, 0.02, area.cz]));
 
   const at = doorSide(map, door);
-  if (!at) return;
+  if (!at || (framed && !at.onWall)) return;
   const edge = edgeOf(door.area, at.side);
   const [from, to] = alongOf(door.area, at.side);
   const post = 0.25;
@@ -187,66 +192,9 @@ const flat =
     kit.box(color, [size.x, height, size.z], [center.x, height / 2 + 0.01, center.z]),
   ];
 
-const PROP_BUILDERS: Record<PropKind, PropBuilder> = {
-  PATH: flat(PALETTE.path),
+// 성당 안 소품
+const PROP_BUILDERS: Partial<Record<PropKind, PropBuilder>> = {
   AISLE: flat(PALETTE.aisle),
-
-  CHURCH_FACADE: (kit, { center, size, height }) => {
-    const roof = 2.6;
-    const tower = Math.min(size.x, size.z) * 0.55;
-    return [
-      kit.box(PALETTE.facade, [size.x, height, size.z], [center.x, height / 2, center.z]),
-      kit.pyramid(PALETTE.roof, [size.x + 0.6, roof, size.z + 0.6], [center.x, height + roof / 2, center.z]),
-      kit.box(PALETTE.facade, [tower, 2.4, tower], [center.x, height + 1.2 + 0.8, center.z]),
-      kit.pyramid(PALETTE.roof, [tower + 0.4, 1.8, tower + 0.4], [center.x, height + 3.2 + 0.9, center.z]),
-    ];
-  },
-
-  TREE: (kit, { center, size, height }) => {
-    const crown = Math.max(size.x, size.z) * 1.4;
-    return [
-      kit.cylinder(PALETTE.trunk, [size.x * 0.45, height * 0.5, size.z * 0.45], [center.x, height * 0.25, center.z]),
-      kit.sphere(PALETTE.leaves, [crown, crown * 0.95, crown], [center.x, height * 0.5 + crown * 0.35, center.z]),
-    ];
-  },
-
-  FLOWER_BED: (kit, { center, size, height }) => {
-    const parts = [
-      kit.box(PALETTE.flowerSoil, [size.x, height, size.z], [center.x, height / 2, center.z]),
-      kit.box(PALETTE.flowerLeaves, [size.x - 0.2, 0.1, size.z - 0.2], [center.x, height + 0.03, center.z]),
-    ];
-    const columns = Math.max(2, Math.round(size.x / 0.5));
-    const rows = Math.max(2, Math.round(size.z / 0.5));
-    for (let column = 0; column < columns; column++) {
-      for (let row = 0; row < rows; row++) {
-        const color = (column + row) % 2 === 0 ? PALETTE.flowerPink : PALETTE.flowerYellow;
-        parts.push(
-          kit.dot(color, [0.24, 0.24, 0.24], [
-            center.x - size.x / 2 + ((column + 0.5) * size.x) / columns,
-            height + 0.16,
-            center.z - size.z / 2 + ((row + 0.5) * size.z) / rows,
-          ]),
-        );
-      }
-    }
-    return parts;
-  },
-
-  // 등받이는 긴 변 중 바닥 중심에서 먼 쪽. 앉으면 마당 안쪽을 보게 됨
-  BENCH: (kit, prop, map) => {
-    const { center, size, height } = prop;
-    const rect = rectOf(prop);
-    const floor = span(map.floor);
-    const lengthwise = size.z >= size.x;
-    const side: Side = lengthwise
-      ? center.x < floor.cx ? "W" : "E"
-      : center.z < floor.cz ? "N" : "S";
-    return [
-      kit.box(PALETTE.wood, [size.x * 0.84, 0.12, size.z * 0.96], [center.x, height * 0.5, center.z]),
-      kit.box(PALETTE.woodDark, [size.x * 0.6, height * 0.5, size.z * 0.8], [center.x, height * 0.25, center.z]),
-      slab(kit, PALETTE.woodDark, side, edgeOf(rect, side), alongOf(rect, side), height, 0.1, -0.1),
-    ];
-  },
 
   // 신자는 북쪽 제대를 보고 앉으므로 등받이는 남쪽. 사용자가 앉을 수 있는 자리에는 방석
   PEW: (kit, prop, map) => {
@@ -302,19 +250,27 @@ const PROP_BUILDERS: Record<PropKind, PropBuilder> = {
   },
 };
 
-export function createPlaceView(map: PlaceMap): PlaceView {
+export function createPlaceView(map: PlaceMap, library: ModelLibrary): PlaceView {
   const kit = createShapeKit();
   const group = new Group();
+  const usesArt = !map.walled;
 
   buildGround(kit, map, group);
   if (map.walled) {
     buildWalls(kit, map, group);
     buildCeiling(kit, map, group);
   }
-  for (const door of map.doors) buildDoor(kit, map, door, group);
+  for (const door of map.doors) buildDoor(kit, map, door, group, usesArt);
+  const artOf = usesArt
+    ? buildArt([...map.props.flatMap((prop) => propArt(prop)), ...courtyardDecor(map)], library, kit)
+    : new Map<string, Group>();
+
   const meshesOf = new Map<string, Mesh[]>();
   for (const prop of map.props) {
-    const parts = PROP_BUILDERS[prop.kind](kit, prop, map);
+    const parts: Object3D[] =
+      usesArt && COURTYARD_ART_KINDS.includes(prop.kind)
+        ? [artOf.get(prop.id)!]
+        : (PROP_BUILDERS[prop.kind]?.(kit, prop, map) ?? []);
     const meshes: Mesh[] = [];
     for (const part of parts) {
       part.userData.propId = prop.id;
@@ -325,17 +281,32 @@ export function createPlaceView(map: PlaceMap): PlaceView {
     if (prop.height >= SEE_THROUGH_MIN_HEIGHT) meshesOf.set(prop.id, meshes);
     group.add(...parts);
   }
+  for (const art of artOf.values()) if (!art.parent) group.add(art);
+  receiveShadows(group);
 
-  const solidOf = new Map<Mesh, MeshStandardMaterial>();
+  // 모델 재질은 라이브러리가 여러 장소에서 나눠 쓰므로 고치지 않고 비친 사본을 만듦
+  const fadedOf = new Map<Material, Material>();
+  const faded = (solid: Material) => {
+    let copy = fadedOf.get(solid);
+    if (!copy) {
+      copy = kit.track(solid.clone());
+      copy.transparent = true;
+      copy.opacity = SEE_THROUGH_OPACITY;
+      copy.depthWrite = false;
+      fadedOf.set(solid, copy);
+    }
+    return copy;
+  };
+  const solidOf = new Map<Mesh, Material | Material[]>();
   let seeThrough: ReadonlySet<string> = new Set();
   const setSeeThrough = (propIds: ReadonlySet<string>) => {
     for (const id of new Set([...seeThrough, ...propIds])) {
       const fade = propIds.has(id);
       if (fade === seeThrough.has(id)) continue;
       for (const mesh of meshesOf.get(id) ?? []) {
-        const solid = solidOf.get(mesh) ?? (mesh.material as MeshStandardMaterial);
+        const solid = solidOf.get(mesh) ?? mesh.material;
         solidOf.set(mesh, solid);
-        mesh.material = fade ? kit.material(solid.color.getHex(), SEE_THROUGH_OPACITY) : solid;
+        mesh.material = !fade ? solid : Array.isArray(solid) ? solid.map(faded) : faded(solid);
       }
     }
     seeThrough = new Set(propIds);

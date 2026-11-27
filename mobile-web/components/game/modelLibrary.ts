@@ -15,14 +15,18 @@ import {
   CHARACTER_TINT_CELLS,
   COLORMAP_SIZE,
   MODEL_MANIFEST,
+  PACK_CELL_COLORS,
   isCharacter,
   modelUrl,
   type CharacterTint,
   type ModelId,
   type ModelPack,
+  type TintCell,
   type TintPart,
 } from "@/game/art/modelManifest";
+import { materialColor } from "@/game/art/materialColors";
 import { pastelHex, pastelize, tintCell } from "@/game/art/pastel";
+import { PALETTE } from "./palette";
 
 export type { CharacterTint };
 
@@ -67,7 +71,7 @@ function textureLike(canvas: HTMLCanvasElement, like: Texture): CanvasTexture {
   return texture;
 }
 
-function pastelPaint(source: Texture): Paint {
+function pastelPaint(source: Texture, pack: ModelPack): Paint {
   const image = source.image as CanvasImageSource & { width: number; height: number };
   const canvas = document.createElement("canvas");
   canvas.width = image.width;
@@ -90,9 +94,20 @@ function pastelPaint(source: Texture): Paint {
     data[at + 1] = (hex >> 8) & 255;
     data[at + 2] = hex & 255;
   }
+  const scale = canvas.width / COLORMAP_SIZE;
+  for (const { cell, color } of PACK_CELL_COLORS[pack] ?? []) {
+    tintCell(data, canvas.width, scaleCell(cell, scale), PALETTE[color]);
+  }
   context.putImageData(pixels, 0, 0);
   return { canvas, texture: textureLike(canvas, source) };
 }
+
+const scaleCell = (cell: TintCell, scale: number): TintCell => ({
+  x: cell.x * scale,
+  y: cell.y * scale,
+  width: cell.width * scale,
+  height: cell.height * scale,
+});
 
 function tintedPaint(base: Paint, id: ModelId, tint: CharacterTint): Paint {
   const canvas = document.createElement("canvas");
@@ -107,17 +122,7 @@ function tintedPaint(base: Paint, id: ModelId, tint: CharacterTint): Paint {
   for (const [part, hex] of Object.entries(tint) as Array<[TintPart, number | undefined]>) {
     if (hex === undefined) continue;
     for (const cell of cells[part] ?? []) {
-      tintCell(
-        pixels.data,
-        canvas.width,
-        {
-          x: cell.x * scale,
-          y: cell.y * scale,
-          width: cell.width * scale,
-          height: cell.height * scale,
-        },
-        pastelHex(hex),
-      );
+      tintCell(pixels.data, canvas.width, scaleCell(cell, scale), pastelHex(hex));
     }
   }
   context.putImageData(pixels, 0, 0);
@@ -196,12 +201,14 @@ export async function loadModelLibrary(
         const original = material.map;
         if (!original) {
           if (expectsTexture(gltf, material)) throw new Error(`색표 그림을 못 읽음: ${id}`);
-          material.color.setHex(pastelHex(material.color.getHex()));
+          material.color.setHex(materialColor(material.name) ?? pastelHex(material.color.getHex()));
+          // Nature Kit은 금속 재질로 들어 있어 환경 반사 그림 없이는 거의 검게 보임
+          material.metalness = 0;
           continue;
         }
         let paint = paints.get(pack);
         if (!paint) {
-          paint = pastelPaint(original);
+          paint = pastelPaint(original, pack);
           paints.set(pack, paint);
         }
         material.map = paint.texture;

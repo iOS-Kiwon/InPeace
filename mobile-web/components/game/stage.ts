@@ -1,7 +1,5 @@
 import {
   Color,
-  DirectionalLight,
-  HemisphereLight,
   Mesh,
   MeshBasicMaterial,
   PerspectiveCamera,
@@ -25,6 +23,7 @@ import { createCameraRig, type CameraSubject } from "./cameraRig";
 import { PLAYER_LOOK } from "@/game/art/looks";
 import { createCharacterView } from "./characterView";
 import { createCrowdView, type HandReach } from "./crowdView";
+import { applyLighting } from "./lighting";
 import type { ModelLibrary } from "./modelLibrary";
 import { PALETTE } from "./palette";
 import { createPlaceView, type PlaceView } from "./placeView";
@@ -83,11 +82,6 @@ export function createStage(container: HTMLElement, library: ModelLibrary): Stag
   const background = new Color();
   scene.background = background;
 
-  scene.add(new HemisphereLight(0xfff4dc, 0xb9b29a, 2.1));
-  const sun = new DirectionalLight(0xffe2b0, 1.6);
-  sun.position.set(5, 12, 7);
-  scene.add(sun);
-
   const camera = new PerspectiveCamera(FOLLOW_FOV_DEGREES, 1, 0.1, 300);
   const cameraRig = createCameraRig(camera);
 
@@ -119,6 +113,7 @@ export function createStage(container: HTMLElement, library: ModelLibrary): Stag
   scene.add(marker);
 
   let placeView: PlaceView | null = null;
+  let lighting: { dispose: () => void } | null = null;
   let shownPlace: PlaceId | null = null;
 
   const placeCharacter = (place: PlaceId, position: Vec2, facing: Vec2) => {
@@ -128,7 +123,9 @@ export function createStage(container: HTMLElement, library: ModelLibrary): Stag
     if (place === shownPlace) return;
 
     placeView?.dispose();
-    placeView = createPlaceView(WORLD[place]);
+    lighting?.dispose();
+    placeView = createPlaceView(WORLD[place], library);
+    lighting = applyLighting(scene, renderer, WORLD[place].walled ? "INDOOR" : "OUTDOOR");
     shownPlace = place;
     background.set(placeView.background);
     scene.add(placeView.group);
@@ -291,6 +288,7 @@ export function createStage(container: HTMLElement, library: ModelLibrary): Stag
       resizeObserver.disconnect();
       window.removeEventListener("resize", resize);
       placeView?.dispose();
+      lighting?.dispose();
       character.dispose();
       crowd.dispose();
       markerGeometry.dispose();

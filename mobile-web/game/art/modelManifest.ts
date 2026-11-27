@@ -1,3 +1,5 @@
+import type { PaletteKey } from "./materialColors";
+
 export type ModelPack =
   | "mini-characters"
   | "fantasy-town-kit"
@@ -19,74 +21,30 @@ const PREFIX: Record<ModelPack, string> = {
 
 const PICKED: Record<ModelPack, string[]> = {
   "mini-characters": ["male-a", "male-d", "female-c", "female-d"],
-  "fantasy-town-kit": [
-    "wall",
-    "wall-half",
-    "wall-corner",
-    "wall-arch",
-    "wall-arch-top",
-    "wall-arch-top-detail",
-    "wall-door",
-    "wall-doorway-round",
-    "wall-window-round",
-    "wall-window-glass",
-    "roof",
-    "roof-gable",
-    "roof-gable-end",
-    "roof-point",
-    "roof-corner",
-    "pillar-stone",
-    "stairs-stone",
-    "stairs-wide-stone",
-    "fountain-round",
-    "fountain-round-detail",
-    "lantern",
-    "fence",
-    "fence-gate",
-    "hedge",
-    "hedge-large",
-    "rock-small",
-    "rock-large",
-    "tree",
-    "tree-high-round",
-    "stall-bench",
-    "road",
-    "banner-green",
-  ],
+  "fantasy-town-kit": ["roof-high-gable", "lantern", "stall-bench", "road"],
   "building-kit": [
     "wall",
+    "wall-window-round-detailed",
+    "wall-window-wide-round-detailed",
     "wall-doorway-wide-round",
-    "wall-window-wide-round",
-    "wall-window-round",
     "column",
-    "floor",
+    "border",
   ],
-  "castle-kit": [
-    "tower-square-base",
-    "tower-square-mid-windows",
-    "tower-square-top-roof",
-    "tower-square-roof",
-    "tower-hexagon-roof",
-    "tower-square-arch",
-    "door",
-  ],
+  "castle-kit": ["tower-square-base", "tower-square-arch", "tower-square-top-roof"],
   "nature-kit": [
     "flower_redA",
+    "flower_redB",
     "flower_yellowA",
+    "flower_yellowB",
     "flower_purpleA",
     "grass",
     "grass_large",
     "plant_bush",
-    "plant_bushSmall",
-    "rock_smallA",
+    "plant_bushDetailed",
+    "mushroom_red",
     "stone_smallA",
-    "tree_default",
     "tree_oak",
-    "tree_fat",
     "fence_simple",
-    "path_stone",
-    "path_stoneCircle",
-    "log",
   ],
 };
 
@@ -118,6 +76,20 @@ export type TintCell = { x: number; y: number; width: number; height: number };
 export const COLORMAP_SIZE = 512;
 
 const cell = (x: number, y: number): TintCell => ({ x, y, width: 64, height: 128 });
+
+// 묶음 색표 그림의 칸을 색표 색으로 다시 칠함. 지붕은 묶음이 달라도 같은 roof 색
+export const PACK_CELL_COLORS: Partial<Record<ModelPack, Array<{ cell: TintCell; color: PaletteKey }>>> = {
+  "building-kit": [
+    { cell: cell(128, 384), color: "wall" },
+    { cell: cell(192, 384), color: "facade" },
+    { cell: cell(256, 384), color: "facade" },
+  ],
+  "fantasy-town-kit": [
+    { cell: cell(64, 256), color: "stone" },
+    { cell: cell(0, 384), color: "roof" },
+  ],
+  "castle-kit": [{ cell: cell(256, 256), color: "roof" }],
+};
 
 // 같은 칸을 눈·신발 같은 다른 부위와 함께 쓰는 부위는 뺌. 그 부위까지 같은 색이 되기 때문
 export const CHARACTER_TINT_CELLS: Record<ModelId, Partial<Record<TintPart, TintCell[]>>> = {

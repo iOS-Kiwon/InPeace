@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { PALETTE } from "@/components/game/palette";
 import { solveArm, type Vec3 } from "../armReach";
 import {
   BODY_LANDMARKS,
@@ -23,12 +24,14 @@ import {
   CHARACTER_TINT_CELLS,
   COLORMAP_SIZE,
   MODEL_MANIFEST,
+  PACK_CELL_COLORS,
   isCharacter,
   modelUrl,
   type ModelId,
   type TintCell,
   type TintPart,
 } from "./modelManifest";
+import { readAccessor, readGlb } from "./glbFile";
 
 const PUBLIC_DIR = fileURLToPath(new URL("../../public", import.meta.url));
 const MODELS_DIR = join(PUBLIC_DIR, "models");
@@ -46,55 +49,6 @@ function totalBytes(dir: string): number {
     sum += info.isDirectory() ? totalBytes(path) : info.size;
   }
   return sum;
-}
-
-type GltfJson = {
-  nodes: Array<{ name?: string }>;
-  skins?: Array<{ joints: number[] }>;
-  meshes: Array<{ primitives: Array<{ attributes: Record<string, number>; indices?: number }> }>;
-  accessors: Array<{
-    bufferView: number;
-    byteOffset?: number;
-    componentType: number;
-    type: string;
-    count: number;
-    normalized?: boolean;
-  }>;
-  bufferViews: Array<{ byteOffset?: number; byteStride?: number }>;
-  images?: Array<{ uri?: string }>;
-};
-
-function readGlb(path: string): { json: GltfJson; bin: Buffer } {
-  const file = readFileSync(path);
-  const jsonLength = file.readUInt32LE(12);
-  const json = JSON.parse(file.subarray(20, 20 + jsonLength).toString("utf8")) as GltfJson;
-  const binStart = 20 + jsonLength;
-  const binLength = file.readUInt32LE(binStart);
-  return { json, bin: file.subarray(binStart + 8, binStart + 8 + binLength) };
-}
-
-const COMPONENT = {
-  5121: { size: 1, read: (b: Buffer, at: number) => b.readUInt8(at), max: 255 },
-  5123: { size: 2, read: (b: Buffer, at: number) => b.readUInt16LE(at), max: 65535 },
-  5125: { size: 4, read: (b: Buffer, at: number) => b.readUInt32LE(at), max: 4294967295 },
-  5126: { size: 4, read: (b: Buffer, at: number) => b.readFloatLE(at), max: 1 },
-} as const;
-const WIDTH: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
-
-function readAccessor({ json, bin }: { json: GltfJson; bin: Buffer }, index: number): number[][] {
-  const accessor = json.accessors[index];
-  const view = json.bufferViews[accessor.bufferView];
-  const component = COMPONENT[accessor.componentType as keyof typeof COMPONENT];
-  const width = WIDTH[accessor.type];
-  const stride = view.byteStride ?? component.size * width;
-  const start = (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
-  const scale = accessor.normalized ? component.max : 1;
-  return Array.from({ length: accessor.count }, (_, item) =>
-    Array.from(
-      { length: width },
-      (_, k) => component.read(bin, start + item * stride + k * component.size) / scale,
-    ),
-  );
 }
 
 function jointsByTexel(path: string): Texel[] {
@@ -144,6 +98,54 @@ const insideAny = (texel: Texel, cells: TintCell[]) =>
       texel.y >= cell.y &&
       texel.y < cell.y + cell.height,
   );
+
+describe("PACK_CELL_COLORS", () => {
+  it("다시 칠하는 칸은 색표 그림 안의 칸이고, 그 묶음 모델 중 하나 이상이 그 칸을 씀", () => {
+    for (const [pack, recolors] of Object.entries(PACK_CELL_COLORS)) {
+      const models = ids.filter((id) => MODEL_MANIFEST[id].pack === pack);
+      const used = models.flatMap((id) => {
+        const glb = readGlb(publicPath(id));
+        return glb.json.meshes.flatMap((mesh) =>
+          mesh.primitives
+            .filter((primitive) => primitive.attributes.TEXCOORD_0 !== undefined)
+            .flatMap((primitive) => readAccessor(glb, primitive.attributes.TEXCOORD_0))
+            .map(([u, v]) => ({ x: u * COLORMAP_SIZE, y: v * COLORMAP_SIZE })),
+        );
+      });
+      for (const { cell, color } of recolors ?? []) {
+        expect(PALETTE, `${pack} ${color}`).toHaveProperty(color);
+        expect(cell.x + cell.width, pack).toBeLessThanOrEqual(COLORMAP_SIZE);
+        expect(cell.y + cell.height, pack).toBeLessThanOrEqual(COLORMAP_SIZE);
+        const inside = used.some(
+          ({ x, y }) => x >= cell.x && x < cell.x + cell.width && y >= cell.y && y < cell.y + cell.height,
+        );
+        expect(inside, `${pack} (${cell.x}, ${cell.y})`).toBe(true);
+      }
+    }
+  });
+
+  it("묶음이 다른 지붕도 같은 roof 색 칸을 씀", () => {
+    for (const id of ["town/roof-high-gable", "castle/tower-square-top-roof"]) {
+      const roofCells = (PACK_CELL_COLORS[MODEL_MANIFEST[id].pack] ?? [])
+        .filter(({ color }) => color === "roof")
+        .map(({ cell }) => cell);
+      const glb = readGlb(publicPath(id));
+      const texels = glb.json.meshes.flatMap((mesh) =>
+        mesh.primitives.flatMap((primitive) => readAccessor(glb, primitive.attributes.TEXCOORD_0)),
+      );
+      const onRoof = texels.filter(([u, v]) =>
+        roofCells.some(
+          (cell) =>
+            u * COLORMAP_SIZE >= cell.x &&
+            u * COLORMAP_SIZE < cell.x + cell.width &&
+            v * COLORMAP_SIZE >= cell.y &&
+            v * COLORMAP_SIZE < cell.y + cell.height,
+        ),
+      );
+      expect(onRoof.length, id).toBeGreaterThan(0);
+    }
+  });
+});
 
 describe("MODEL_MANIFEST", () => {
   it("목록의 모든 파일이 public/models에 있음", () => {
