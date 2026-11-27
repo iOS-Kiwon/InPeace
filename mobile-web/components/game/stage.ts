@@ -23,6 +23,7 @@ import { WORLD, type PlaceId, type Vec2 } from "@/game/worldMap";
 import { createCameraRig, type CameraSubject } from "./cameraRig";
 import { createCharacterView } from "./characterView";
 import { createCrowdView } from "./crowdView";
+import type { ModelLibrary } from "./modelLibrary";
 import { PLAYER_OUTFIT } from "./outfits";
 import { createShapeKit } from "./shapeKit";
 import { PALETTE } from "./palette";
@@ -62,6 +63,7 @@ export type Stage = {
   onFrame: (callback: (deltaSeconds: number) => void) => void;
   // 화면 좌표는 브라우저 창 기준 CSS 픽셀
   pickGround: (clientX: number, clientY: number) => TapHit | null;
+  // 넘겨받은 모델 라이브러리까지 해제
   dispose: () => void;
 };
 
@@ -73,7 +75,7 @@ function propIdOf(object: Object3D | null): string | null {
 }
 
 // WebGL을 못 쓰는 기기에서는 여기서 예외가 남. 그 전에 다른 자원을 만들지 않음
-export function createStage(container: HTMLElement): Stage {
+export function createStage(container: HTMLElement, library: ModelLibrary): Stage {
   const renderer = new WebGLRenderer({ antialias: true });
   const scene = new Scene();
   const background = new Color();
@@ -285,6 +287,7 @@ export function createStage(container: HTMLElement): Stage {
       peopleKit.dispose();
       markerGeometry.dispose();
       markerMaterial.dispose();
+      library.dispose();
       renderer.dispose();
       // 브라우저의 WebGL 컨텍스트 개수 제한 때문에 가비지 컬렉션을 기다리지 않고 바로 반납
       renderer.forceContextLoss();

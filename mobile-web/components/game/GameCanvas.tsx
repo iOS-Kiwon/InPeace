@@ -24,6 +24,14 @@ import { GameHud } from "./GameHud";
 import { PALETTE, cssColor } from "./palette";
 import type { Stage } from "./stage";
 
+type LoadState =
+  | { kind: "LOADING"; done: number; total: number }
+  | { kind: "READY" }
+  | { kind: "LOAD_FAILED" }
+  | { kind: "NO_3D" };
+
+const LOADING_START: LoadState = { kind: "LOADING", done: 0, total: 0 };
+
 function sameHud(a: Hud, b: Hud): boolean {
   return (
     a.place === b.place &&
@@ -42,6 +50,10 @@ function sameHud(a: Hud, b: Hud): boolean {
 const INITIAL_HUD = hudOf(createSession());
 
 const NO_3D_MESSAGE = "이 기기에서는 3D 화면을 열 수 없어요. 다른 브라우저로 열어 주세요.";
+const LOAD_FAILED_MESSAGE = "성당 그림을 받아 오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.";
+
+const panel =
+  "absolute inset-x-6 top-1/3 flex flex-col items-center gap-3 rounded-2xl bg-white/90 px-5 py-4 text-center text-base font-semibold break-keep text-[#3a2c28] shadow-md";
 
 // iOS Safari는 viewport 설정과 touch-action만으로는 핀치·더블탭 확대를 다 막지 못함
 function blockPageZoom(): () => void {
@@ -66,7 +78,8 @@ function blockPageZoom(): () => void {
 export function GameCanvas() {
   const containerRef = useRef<HTMLDivElement>(null);
   const [hud, setHud] = useState<Hud>(INITIAL_HUD);
-  const [failed, setFailed] = useState(false);
+  const [load, setLoad] = useState<LoadState>(LOADING_START);
+  const [attempt, setAttempt] = useState(0);
   const sitRef = useRef<() => void>(() => {});
 
   useEffect(() => {
@@ -151,20 +164,40 @@ export function GameCanvas() {
     container.addEventListener("pointercancel", onCancel);
 
     // three.js를 서버 렌더링 묶음과 첫 화면 스크립트에서 빼려고 마운트 뒤에 불러옴
-    import("./stage")
-      .then(({ createStage }) => {
-        if (cancelled) return;
-        stage = createStage(container);
+    const libraryReady = import("./modelLibrary").then(({ loadModelLibrary }) =>
+      loadModelLibrary((done, total) => {
+        if (!cancelled) setLoad({ kind: "LOADING", done, total });
+      }),
+    );
+    Promise.all([import("./stage"), libraryReady]).then(
+      ([{ createStage }, library]) => {
+        if (cancelled) {
+          library.dispose();
+          return;
+        }
+        try {
+          stage = createStage(container, library);
+        } catch {
+          library.dispose();
+          setLoad({ kind: "NO_3D" });
+          return;
+        }
+        setLoad({ kind: "READY" });
         show(null);
         stage.onFrame((deltaSeconds) => {
           const previous = session;
           session = advance(session, deltaSeconds * timeScale);
           show(previous);
         });
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
-      });
+      },
+      () => {
+        libraryReady.then(
+          (library) => library.dispose(),
+          () => {},
+        );
+        if (!cancelled) setLoad({ kind: "LOAD_FAILED" });
+      },
+    );
 
     if (process.env.NODE_ENV !== "production") {
       Object.assign(window, {
@@ -190,7 +223,14 @@ export function GameCanvas() {
       stage?.dispose();
       if (process.env.NODE_ENV !== "production") Reflect.deleteProperty(window, "__inpeace");
     };
-  }, []);
+  }, [attempt]);
+
+  const retry = () => {
+    setLoad(LOADING_START);
+    setAttempt((count) => count + 1);
+  };
+  const percent =
+    load.kind === "LOADING" && load.total > 0 ? Math.round((load.done / load.total) * 100) : 0;
 
   return (
     <div className="relative h-full w-full select-none">
@@ -199,12 +239,42 @@ export function GameCanvas() {
         className="absolute inset-0"
         style={{ backgroundColor: cssColor(PALETTE.sky), touchAction: "none" }}
       />
-      {failed ? (
-        <p className="absolute inset-x-6 top-1/3 rounded-2xl bg-white/90 px-5 py-4 text-center text-base font-semibold break-keep text-[#3a2c28] shadow-md">
+      {load.kind === "READY" && <GameHud hud={hud} onSit={() => sitRef.current()} />}
+      {load.kind === "LOADING" && (
+        <div role="status" className={panel}>
+          <p>성당 그림을 받아 오는 중이에요</p>
+          <div
+            className="h-2 w-full overflow-hidden rounded-full bg-[#3a2c28]/15"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+          >
+            <div
+              className="h-full rounded-full bg-[#c98f72] transition-[width] duration-300"
+              style={{ width: `${percent}%` }}
+            />
+          </div>
+          <p className="text-sm font-medium tabular-nums opacity-70">{percent}%</p>
+        </div>
+      )}
+      {load.kind === "LOAD_FAILED" && (
+        <div role="alert" className={panel}>
+          <p>{LOAD_FAILED_MESSAGE}</p>
+          <button
+            type="button"
+            onClick={retry}
+            className="min-h-12 min-w-32 rounded-full bg-[#3a2c28] px-6 text-base font-bold text-white shadow-lg active:scale-95"
+            style={{ touchAction: "manipulation" }}
+          >
+            다시 시도
+          </button>
+        </div>
+      )}
+      {load.kind === "NO_3D" && (
+        <p role="alert" className={panel}>
           {NO_3D_MESSAGE}
         </p>
-      ) : (
-        <GameHud hud={hud} onSit={() => sitRef.current()} />
       )}
     </div>
   );
