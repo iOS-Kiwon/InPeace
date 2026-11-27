@@ -155,7 +155,8 @@ TODO 목록(`docs/TODO.md`)이 생기면 아래 순서로 돌린다.
 - (Claude 검토, 2026-11-23) Kenney(CC0 무료 모델)로 성당 구현 가능성: 외관 껍데기·앞마당 소품·캐릭터는 Kenney로 가능, 전례 물품(제대, 독서대, 신자석, 십자고상, 감실, 사제석, 제의)은 Kenney에 없어 코드로 만든다. 후보 묶음: Mini Characters(2등신 캐릭터, 동작 포함), Fantasy Town Kit(벽·아치 문·창·지붕), Building Kit(아치 창, 큰 아치 문, 기둥, 바닥), Nature Kit(나무·꽃·울타리·돌), Castle Kit(뾰족한 탑 지붕 -> 종탑 후보). 주의: Kenney는 둥글기보다 각진 블록 느낌이고 묶음마다 색이 달라서, 색을 코드로 파스텔 톤으로 다시 칠해 맞춘다. 내려받기는 사용자가 브라우저로 직접(자동 내려받기는 안전장치가 막음)
 - 성당 외부와 내부의 느낌이 같아야 한다 (2026-11-24). 확인 작업은 사용자가 취소함. 요구 자체는 남겨 둔다. (Claude 제안, 확인 전) three.js로 가능: 1) Kenney 모델과 코드로 만든 물품 모두 원래 색을 버리고 같은 색표(팔레트)로 다시 칠함 2) 같은 빛 처리·그림자·면 처리 규칙을 양쪽에 똑같이 적용 3) 코드로 만드는 전례 물품은 Kenney와 같은 각진 모양·모서리 깎기 규칙으로 만듦 4) 내부 벽·창·문은 외부와 같은 Kenney 조각을 안쪽에서 씀
 - Kenney의 각진 블록 느낌 확인함, 좋음 (2026-11-24). 사용자가 5개 묶음(Mini Characters, Fantasy Town Kit, Building Kit, Nature Kit, Castle Kit)을 내려받음 (`~/Downloads/kenney_*.zip`)
-- 설계 문서: `docs/superpowers/specs/2026-11-24-cozy-3d-art-design.md`
+- 설계 문서: `docs/superpowers/specs/2026-11-24-cozy-3d-art-design.md` (2026-11-27 승인)
+- 구현 계획: `docs/superpowers/plans/2026-11-27-cozy-3d-art.md`, TODO는 `docs/TODO.md`의 A-01~A-06
 - 전례 동작(성호, 가슴 치기, 작은 십자)은 흉내가 아니라 정확하게. Kenney 캐릭터에 코드로 만든 손을 덧붙여 짚는 곳을 순서대로 짚는다 (2026-11-24 사용자 결정)
 - 사용자는 게임·3D 개발 경험이 없다. 전문용어를 풀어 쓰고, 의도를 맞게 이해했는지 매번 되물은 뒤 진행한다.
 - 바로 만들지 않고 방법을 함께 계획적으로 논의한 뒤 실행한다.
