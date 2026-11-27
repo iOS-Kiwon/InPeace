@@ -2,7 +2,24 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { solveArm, type Vec3 } from "../armReach";
 import {
+  BODY_LANDMARKS,
+  CHARACTER_SCALE,
+  ELBOW_POLE,
+  FOREARM,
+  FOREARM_RADIUS,
+  HAND_HALF_DEPTH,
+  HAND_LENGTH,
+  WRIST_RADIUS,
+  RIGHT_SHOULDER_JOINT,
+  TOUCH_SPOTS,
+  UPPER_ARM,
+  touchLandmarks,
+} from "../bodyScale";
+import {
+  CHARACTER_FOREHEAD,
+  CHARACTER_HEAD,
   CHARACTER_TINT_CELLS,
   COLORMAP_SIZE,
   MODEL_MANIFEST,
@@ -34,7 +51,7 @@ function totalBytes(dir: string): number {
 type GltfJson = {
   nodes: Array<{ name?: string }>;
   skins?: Array<{ joints: number[] }>;
-  meshes: Array<{ primitives: Array<{ attributes: Record<string, number> }> }>;
+  meshes: Array<{ primitives: Array<{ attributes: Record<string, number>; indices?: number }> }>;
   accessors: Array<{
     bufferView: number;
     byteOffset?: number;
@@ -59,6 +76,7 @@ function readGlb(path: string): { json: GltfJson; bin: Buffer } {
 const COMPONENT = {
   5121: { size: 1, read: (b: Buffer, at: number) => b.readUInt8(at), max: 255 },
   5123: { size: 2, read: (b: Buffer, at: number) => b.readUInt16LE(at), max: 65535 },
+  5125: { size: 4, read: (b: Buffer, at: number) => b.readUInt32LE(at), max: 4294967295 },
   5126: { size: 4, read: (b: Buffer, at: number) => b.readFloatLE(at), max: 1 },
 } as const;
 const WIDTH: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
@@ -250,6 +268,136 @@ describe("CHARACTER_TINT_CELLS", () => {
           .filter((key) => !elsewhere.has(key) && !skin.has(key)),
       );
       expect([...headOnly].sort(), id).toEqual(hair.map(cellKey).sort());
+    }
+  });
+});
+
+type Triangle = [Vec3, Vec3, Vec3];
+
+// 선 자세(뼈대 기본 자세)의 몸 겉면. 기본 자세의 팔은 옆으로 뻗어 있으므로 팔 뼈가 움직이는 면은 뺌
+function bodyTriangles(path: string): Triangle[] {
+  const glb = readGlb(path);
+  const joints = glb.json.skins?.[0]?.joints ?? [];
+  const triangles: Triangle[] = [];
+  for (const mesh of glb.json.meshes) {
+    for (const primitive of mesh.primitives) {
+      const position = readAccessor(glb, primitive.attributes.POSITION);
+      const joint = readAccessor(glb, primitive.attributes.JOINTS_0);
+      const weight = readAccessor(glb, primitive.attributes.WEIGHTS_0);
+      const isArm = (vertex: number) => {
+        const strongest = weight[vertex].indexOf(Math.max(...weight[vertex]));
+        return (glb.json.nodes[joints[joint[vertex][strongest]]].name ?? "").startsWith("arm-");
+      };
+      const index = readAccessor(glb, primitive.indices!).map(([at]) => at);
+      for (let at = 0; at < index.length; at += 3) {
+        const corners = [index[at], index[at + 1], index[at + 2]];
+        if (corners.some(isArm)) continue;
+        triangles.push(
+          corners.map((vertex) => position[vertex].map((value) => value * CHARACTER_SCALE)) as Triangle,
+        );
+      }
+    }
+  }
+  return triangles;
+}
+
+// 앞(+z)에서 (x, y)를 지나는 선이 몸과 만나는 가장 앞과 가장 뒤의 z
+function depthAt(triangles: Triangle[], x: number, y: number): { front: number; back: number } | null {
+  let front = -Infinity;
+  let back = Infinity;
+  for (const [a, b, c] of triangles) {
+    const area = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+    if (Math.abs(area) < 1e-12) continue;
+    const u = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / area;
+    const v = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / area;
+    const w = 1 - u - v;
+    if (u < -1e-9 || v < -1e-9 || w < -1e-9) continue;
+    const z = u * a[2] + v * b[2] + w * c[2];
+    front = Math.max(front, z);
+    back = Math.min(back, z);
+  }
+  return front === -Infinity ? null : { front, back };
+}
+
+const GRAZE = 0.01;
+// 손바닥이 가슴에 붙을 때는 목걸이·옷깃 같은 튀어나온 장식 위에 얹힘
+const PALM_GRAZE = 0.015;
+// 손끝 쪽은 짚을 때 몸에 닿으므로 뺌
+const FINGERTIP = 0.05;
+const along = (a: Vec3, b: Vec3, t: number): Vec3 => [
+  a[0] + (b[0] - a[0]) * t,
+  a[1] + (b[1] - a[1]) * t,
+  a[2] + (b[2] - a[2]) * t,
+];
+
+describe("캐릭터 모양과 짚는 곳", () => {
+  const shapes = ids.filter(isCharacter).map((id) => [id, bodyTriangles(publicPath(id))] as const);
+
+  it("CHARACTER_HEAD 표는 모델의 머리 꼭대기와 반폭", () => {
+    expect(Object.keys(CHARACTER_HEAD).sort()).toEqual(ids.filter(isCharacter).sort());
+    expect(Object.keys(CHARACTER_FOREHEAD).sort()).toEqual(ids.filter(isCharacter).sort());
+    for (const id of ids.filter(isCharacter)) {
+      const glb = readGlb(publicPath(id));
+      const head = glb.json.nodes.findIndex((node) => node.name === "head-mesh");
+      const meshIndex = (glb.json.nodes[head] as { mesh?: number }).mesh!;
+      const points = glb.json.meshes[meshIndex].primitives.flatMap((primitive) =>
+        readAccessor(glb, primitive.attributes.POSITION),
+      );
+      expect(Math.max(...points.map(([, y]) => y)), id).toBeCloseTo(CHARACTER_HEAD[id].top, 3);
+      expect(Math.max(...points.map(([x]) => Math.abs(x))), id).toBeCloseTo(CHARACTER_HEAD[id].halfWidth, 3);
+    }
+  });
+
+  it("모든 캐릭터에서 짚는 곳 뒤에 몸이 있고, 기본 좌표에서 크게 벗어나지 않음", () => {
+    for (const [id, triangles] of shapes) {
+      const spots = touchLandmarks(
+        (x, y) => depthAt(triangles, x, y)?.front ?? null,
+        CHARACTER_FOREHEAD[id] * CHARACTER_SCALE,
+      );
+      for (const spot of TOUCH_SPOTS) {
+        const [x, y, z] = spots[spot];
+        const depth = depthAt(triangles, x, y);
+        expect(depth, `${id} ${spot}`).not.toBeNull();
+        expect(z, `${id} ${spot}`).toBeGreaterThan(depth!.front);
+        expect(Math.abs(z - BODY_LANDMARKS[spot][2]), `${id} ${spot}`).toBeLessThan(0.08);
+      }
+    }
+  });
+
+  it("모든 캐릭터에서 손끝이 짚는 곳에 닿고, 팔 겉면이 얼굴·몸에 1cm(손바닥은 1.5cm) 넘게 파묻히지 않음", () => {
+    for (const [id, triangles] of shapes) {
+      const spots = touchLandmarks(
+        (x, y) => depthAt(triangles, x, y)?.front ?? null,
+        CHARACTER_FOREHEAD[id] * CHARACTER_SCALE,
+      );
+      for (const [spot, target] of Object.entries(spots)) {
+        const { elbow, hand } = solveArm(RIGHT_SHOULDER_JOINT, target, ELBOW_POLE);
+        expect(Math.hypot(hand[0] - target[0], hand[1] - target[1], hand[2] - target[2]), `${id} ${spot}`).toBeLessThan(0.001);
+        const wrist = along(elbow, hand, FOREARM / (FOREARM + HAND_LENGTH));
+        // 어깨 관절 바로 옆은 원래 몸에 붙어 있음
+        const samples: Array<[Vec3, number, number]> = [
+          ...Array.from({ length: 16 }, (_, i): [Vec3, number, number] => [
+            along(RIGHT_SHOULDER_JOINT, elbow, 0.15 / UPPER_ARM + (i / 15) * (1 - 0.15 / UPPER_ARM)),
+            FOREARM_RADIUS,
+            GRAZE,
+          ]),
+          ...Array.from({ length: 16 }, (_, i): [Vec3, number, number] => [
+            along(elbow, wrist, i / 15),
+            FOREARM_RADIUS + (WRIST_RADIUS - FOREARM_RADIUS) * (i / 15),
+            GRAZE,
+          ]),
+          ...Array.from({ length: 6 }, (_, i): [Vec3, number, number] => [
+            along(wrist, hand, (i / 5) * (1 - FINGERTIP / HAND_LENGTH)),
+            HAND_HALF_DEPTH,
+            PALM_GRAZE,
+          ]),
+        ];
+        for (const [[x, y, z], radius, graze] of samples) {
+          const depth = depthAt(triangles, x, y);
+          if (!depth || z < depth.back) continue;
+          expect(z, `${id} ${spot} (${x.toFixed(2)}, ${y.toFixed(2)})`).toBeGreaterThan(depth.front + radius - graze);
+        }
+      }
     }
   });
 });

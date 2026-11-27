@@ -1,18 +1,43 @@
-import { Group, Quaternion, Vector3, type Mesh } from "three";
+import {
+  AnimationClip,
+  AnimationMixer,
+  CircleGeometry,
+  CylinderGeometry,
+  Group,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Quaternion,
+  Raycaster,
+  Vector3,
+  type AnimationAction,
+  type Object3D,
+  type SkinnedMesh,
+} from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import type { Look } from "@/game/art/looks";
+import { solveArm, type Vec3 } from "@/game/armReach";
+import {
+  BODY_RADIUS,
+  CHARACTER_SCALE,
+  ELBOW_POLE,
+  FOREARM,
+  FOREARM_RADIUS,
+  HAND_LENGTH,
+  HAND_HALF_DEPTH,
+  SIT_LIFT,
+  UPPER_ARM,
+  WRIST_RADIUS,
+  touchLandmarks,
+} from "@/game/bodyScale";
+import { CHARACTER_FOREHEAD } from "@/game/art/modelManifest";
 import { handAt, type BodySpot } from "@/game/massScript";
 import type { GestureMotion } from "@/game/massStaging";
 import type { Gait } from "@/game/session";
-import { BODY_RADIUS, type Vec2 } from "@/game/worldMap";
-import { PALETTE } from "./palette";
-import type { ShapeKit } from "./shapeKit";
-
-export type Outfit = {
-  shirt: number;
-  trousers: number;
-  hair: number;
-  skin: number;
-  stole?: number;
-};
+import type { Vec2 } from "@/game/worldMap";
+import type { ModelLibrary } from "./modelLibrary";
+import { wearVestment } from "./vestments";
 
 export type CharacterView = {
   group: Group;
@@ -26,54 +51,48 @@ export type CharacterView = {
   ) => void;
   snapPose: (position: Vec2, facing: Vec2) => void;
   animate: (deltaSeconds: number) => void;
+  // 동작 확인용. 덧붙인 손의 손끝과 지금 짚어야 할 곳의 월드 좌표. 손을 쓰지 않는 동안은 null
+  handReach: () => { hand: Vec3; spot: Vec3; weight: number } | null;
   dispose: () => void;
 };
 
 const TURN_SHARPNESS = 14;
-const HIP_HEIGHT = 0.4;
-// 앞으로 뻗은 다리 아랫면이 신자석 앉는 면(0.45m)에 닿는 높이
-const SIT_LIFT = 0.13;
-const ARM_LENGTH = 0.42;
-const SHOULDER = new Vector3(0, 0.88, 0);
-const BOUNCE: Record<Gait, { steps: number; height: number }> = {
-  IDLE: { steps: 0, height: 0 },
-  WALK: { steps: 2.2, height: 0.06 },
-  RUN: { steps: 3.4, height: 0.1 },
+const GAIT_SHARPNESS = 10;
+const GAIT_CLIP: Record<Gait, string> = { IDLE: "idle", WALK: "walk", RUN: "sprint" };
+// Kenney 걸음은 우리 걷기·뛰기 속도보다 보폭이 짧아 발이 미끄러져 보이므로 빠르게 돌림
+const GAIT_TIME_SCALE: Record<Gait, number> = { IDLE: 1, WALK: 1.6, RUN: 1.3 };
+// sit 동작의 다리(75도)는 신자석 앞으로 내려가 바닥을 뚫으므로 앞으로 곧게 폄
+const LEG_SEATED = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
+const GESTURE_FADE_SECONDS = 0.35;
+// 기본 자세에서 오른팔이 뻗은 방향(오른팔 뼈 기준)
+const ARM_AXIS = new Vector3(-0.978, -0.139, 0.154).normalize();
+// sit 동작의 팔(45도 아래)은 신자석과 바닥을 뚫으므로 무릎 위에 올림
+const ARM_SEATED = {
+  right: new Quaternion().setFromUnitVectors(
+    ARM_AXIS,
+    new Vector3(-0.6, -0.35, 0.7).normalize(),
+  ),
+  left: new Quaternion().setFromUnitVectors(
+    new Vector3(-ARM_AXIS.x, ARM_AXIS.y, ARM_AXIS.z),
+    new Vector3(0.6, -0.35, 0.7).normalize(),
+  ),
 };
-
-// 상체 기준 좌표. 앞쪽이 +z이고 캐릭터의 오른쪽은 -x
-const CENTER = {
-  FOREHEAD: [0, 1.36, 0.3],
-  LIPS: [0, 1.1, 0.33],
-  CHEST: [-0.02, 0.76, 0.22],
-} as const;
-const STROKE = 0.06;
-const near = ([x, y, z]: readonly number[], dx: number, dy: number): [number, number, number] => [
-  x + dx,
-  y + dy,
-  z + 0.01,
-];
-const SPOTS: Record<BodySpot, [number, number, number]> = {
-  REST: [-0.32, 0.46, 0.02],
-  FOREHEAD: [...CENTER.FOREHEAD],
-  LIPS: [...CENTER.LIPS],
-  CHEST: [...CENTER.CHEST],
-  CHEST_OUT: [-0.06, 0.86, 0.52],
-  LEFT_SHOULDER: [0.24, 0.86, 0.2],
-  RIGHT_SHOULDER: [-0.22, 0.86, 0.2],
-  ...(Object.fromEntries(
-    (["FOREHEAD", "LIPS", "CHEST"] as const).flatMap((part) => [
-      [`${part}_UP`, near(CENTER[part], 0, STROKE)],
-      [`${part}_DOWN`, near(CENTER[part], 0, -STROKE)],
-      [`${part}_LEFT`, near(CENTER[part], STROKE, 0)],
-      [`${part}_RIGHT`, near(CENTER[part], -STROKE, 0)],
-    ]),
-  ) as Record<`${keyof typeof CENTER}_${"UP" | "DOWN" | "LEFT" | "RIGHT"}`, [number, number, number]>),
+// 시연하는 동안 왼팔이 카메라 쪽으로 뻗어 화면을 가리지 않게 몸 옆으로 내림. 앉았을 때는 신자석에 닿지 않게 더 옆으로
+const LEFT_ARM_LOWERED = {
+  standing: new Quaternion().setFromUnitVectors(
+    new Vector3(-ARM_AXIS.x, ARM_AXIS.y, ARM_AXIS.z),
+    new Vector3(0.42, -0.88, -0.22).normalize(),
+  ),
+  seated: new Quaternion().setFromUnitVectors(
+    new Vector3(-ARM_AXIS.x, ARM_AXIS.y, ARM_AXIS.z),
+    new Vector3(0.85, -0.35, -0.4).normalize(),
+  ),
 };
+const ELBOW_LOCAL = ARM_AXIS.clone().multiplyScalar(UPPER_ARM / CHARACTER_SCALE);
+const HAND_WIDTH = 0.12;
 
 const yawOf = (facing: Vec2) => Math.atan2(facing.x, facing.z);
 const smoothstep = (t: number) => t * t * (3 - 2 * t);
-const DOWN = new Vector3(0, -1, 0);
 
 // -PI~PI 경계를 넘을 때 반대쪽으로 크게 도는 것을 막음
 function shortestTurn(from: number, to: number): number {
@@ -83,94 +102,255 @@ function shortestTurn(from: number, to: number): number {
   return turn;
 }
 
-type Arm = { pivot: Group; sleeve: Mesh; hand: Mesh };
+const HEAD_SPOT = /^(FOREHEAD|LIPS)/;
 
-function createArm(kit: ShapeKit, outfit: Outfit, side: 1 | -1): Arm {
-  const pivot = new Group();
-  pivot.position.set(side * 0.3, SHOULDER.y, 0);
-  const sleeve = kit.sphere(outfit.shirt, [0.16, ARM_LENGTH, 0.16], [0, -ARM_LENGTH / 2, 0]);
-  const hand = kit.dot(outfit.skin, [0.12, 0.12, 0.12], [0, -ARM_LENGTH, 0]);
-  pivot.add(sleeve, hand);
-  return { pivot, sleeve, hand };
+function skinnedMeshesOf(root: Object3D): SkinnedMesh[] {
+  const found: SkinnedMesh[] = [];
+  root.traverse((node) => {
+    if ((node as SkinnedMesh).isSkinnedMesh) found.push(node as SkinnedMesh);
+  });
+  return found;
 }
 
-const toward = new Vector3();
-const turn = new Quaternion();
-
-// 손이 목표 점에 닿도록 어깨에서 돌리고 팔 길이를 늘였다 줄임
-function reach(arm: Arm, target: Vector3) {
-  toward.copy(target).sub(arm.pivot.position);
-  const length = Math.min(ARM_LENGTH * 1.7, Math.max(ARM_LENGTH * 0.6, toward.length()));
-  turn.setFromUnitVectors(DOWN, toward.normalize());
-  arm.pivot.quaternion.copy(turn);
-  arm.sleeve.scale.y = length;
-  arm.sleeve.position.y = -length / 2;
-  arm.hand.position.y = -length;
+function boneName(mesh: SkinnedMesh, vertex: number): string {
+  const index = mesh.geometry.attributes.skinIndex;
+  const weight = mesh.geometry.attributes.skinWeight;
+  let best = 0;
+  for (let k = 1; k < 4; k++) if (weight.getComponent(vertex, k) > weight.getComponent(vertex, best)) best = k;
+  return mesh.skeleton.bones[index.getComponent(vertex, best)]?.name ?? "";
 }
 
-export function createCharacterView(kit: ShapeKit, outfit: Outfit): CharacterView {
-  const group = new Group();
+// 같은 모델·덧옷이면 겉면이 같으므로 한 번만 잼
+const landmarkCache = new Map<string, Record<BodySpot, Vec3>>();
+const frontRay = new Raycaster();
+const rayOrigin = new Vector3();
+const rayDirection = new Vector3(0, 0, -1);
 
-  group.add(
-    kit.cylinder(0x000000, [BODY_RADIUS * 2, 0.02, BODY_RADIUS * 2], [0, 0.06, 0], 0.18),
-  );
+// 기본 자세의 팔은 옆으로 뻗어 있으므로 팔 면에 맞은 것은 건너뜀
+function measureLandmarks(root: Object3D, foreheadY: number): Record<BodySpot, Vec3> {
+  root.updateMatrixWorld(true);
+  return touchLandmarks((x, y) => {
+    rayOrigin.set(x, y, 3);
+    frontRay.set(rayOrigin, rayDirection);
+    for (const hit of frontRay.intersectObject(root, true)) {
+      const mesh = hit.object as SkinnedMesh;
+      if (mesh.isSkinnedMesh && hit.face && boneName(mesh, hit.face.a).startsWith("arm-")) continue;
+      return hit.point.z;
+    }
+    return null;
+  }, foreheadY);
+}
 
-  // 앉은 자세에서 다리와 상체를 따로 움직일 수 있게 나눠 둠. 앞쪽은 +z
-  const legs = new Group();
-  legs.position.y = HIP_HEIGHT;
-  legs.add(
-    kit.cylinder(outfit.trousers, [0.17, HIP_HEIGHT, 0.17], [-0.11, -HIP_HEIGHT / 2, 0]),
-    kit.cylinder(outfit.trousers, [0.17, HIP_HEIGHT, 0.17], [0.11, -HIP_HEIGHT / 2, 0]),
-  );
-
-  const upper = new Group();
-  upper.add(
-    kit.cylinder(outfit.shirt, [0.5, 0.55, 0.42], [0, 0.66, 0]),
-    kit.sphere(outfit.skin, [0.66, 0.62, 0.62], [0, 1.22, 0]),
-    kit.sphere(outfit.hair, [0.78, 0.66, 0.7], [0, 1.34, -0.12]),
-    kit.dot(PALETTE.eye, [0.07, 0.09, 0.05], [-0.13, 1.2, 0.29]),
-    kit.dot(PALETTE.eye, [0.07, 0.09, 0.05], [0.13, 1.2, 0.29]),
-    kit.dot(PALETTE.cheek, [0.1, 0.07, 0.05], [-0.22, 1.1, 0.24]),
-    kit.dot(PALETTE.cheek, [0.1, 0.07, 0.05], [0.22, 1.1, 0.24]),
-  );
-  if (outfit.stole !== undefined) {
-    upper.add(
-      kit.box(outfit.stole, [0.07, 0.5, 0.02], [-0.09, 0.68, 0.215]),
-      kit.box(outfit.stole, [0.07, 0.5, 0.02], [0.09, 0.68, 0.215]),
-    );
+// Kenney 손 덩어리(오른팔 끝 쪽)에서 가장 많이 쓰는 색. 덧붙인 손과 아래팔을 같은 색으로 칠함
+function handColorOf(root: Object3D, shoulder: Vector3): number {
+  const tips: Array<{ distance: number; color: number }> = [];
+  const position = new Vector3();
+  for (const mesh of skinnedMeshesOf(root)) {
+    const material = mesh.material as MeshStandardMaterial;
+    const image = material.map?.image as HTMLCanvasElement | undefined;
+    const context = image?.getContext?.("2d");
+    const uv = mesh.geometry.attributes.uv;
+    if (!image || !context || !uv) continue;
+    const pixels = context.getImageData(0, 0, image.width, image.height).data;
+    const positions = mesh.geometry.attributes.position;
+    for (let vertex = 0; vertex < positions.count; vertex++) {
+      if (boneName(mesh, vertex) !== "arm-right") continue;
+      const x = Math.min(image.width - 1, Math.floor(uv.getX(vertex) * image.width));
+      const y = Math.min(image.height - 1, Math.floor(uv.getY(vertex) * image.height));
+      const at = (y * image.width + x) * 4;
+      tips.push({
+        distance: position.fromBufferAttribute(positions, vertex).distanceTo(shoulder),
+        color: (pixels[at] << 16) | (pixels[at + 1] << 8) | pixels[at + 2],
+      });
+    }
   }
-  const rightArm = createArm(kit, outfit, -1);
-  const leftArm = createArm(kit, outfit, 1);
-  upper.add(rightArm.pivot, leftArm.pivot);
-  reach(leftArm, new Vector3(0.32, 0.46, 0.02));
+  const farthest = Math.max(...tips.map((tip) => tip.distance));
+  const counts = new Map<number, number>();
+  for (const tip of tips) {
+    if (tip.distance > farthest * 0.85) counts.set(tip.color, (counts.get(tip.color) ?? 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0xf7cfae;
+}
 
+const work = {
+  inverse: new Matrix4(),
+  groupTurn: new Quaternion(),
+  torsoTurn: new Quaternion(),
+  parentTurn: new Quaternion(),
+  turn: new Quaternion(),
+  from: new Vector3(),
+  to: new Vector3(),
+  target: new Vector3(),
+  shoulder: new Vector3(),
+  pole: new Vector3(),
+  elbow: new Vector3(),
+  aim: new Vector3(),
+  reach: new Vector3(),
+  fingertip: new Vector3(),
+  up: new Vector3(0, 1, 0),
+  forward: new Vector3(),
+  side: new Vector3(),
+  basis: new Matrix4(),
+};
+const toVec3 = (v: Vector3): Vec3 => [v.x, v.y, v.z];
+
+export function createCharacterView(library: ModelLibrary, look: Look): CharacterView {
+  const group = new Group();
+  const clone = library.cloneCharacter(look.model, look.tint);
+  const root = clone.root;
+  root.scale.setScalar(CHARACTER_SCALE);
   const body = new Group();
-  body.add(legs, upper);
+  body.add(root);
   group.add(body);
+
+  const bone = (name: string) => {
+    const found = root.getObjectByName(name);
+    if (!found) throw new Error(`${look.model}에 ${name} 뼈가 없음`);
+    return found;
+  };
+  const torso = bone("torso");
+  const head = bone("head");
+  const rightArm = bone("arm-right");
+  const leftArm = bone("arm-left");
+  const legs = [bone("leg-left"), bone("leg-right")];
+
+  const vestment = look.vestment ? wearVestment(torso, look.vestment) : null;
+
+  // 짚는 곳을 그 부위 뼈에 묶어 두면 숨쉬기·고개 돌림·앉기를 따라 움직임
+  const landmarkKey = `${look.model}|${look.vestment ?? ""}`;
+  let landmarks = landmarkCache.get(landmarkKey);
+  if (!landmarks) {
+    landmarks = measureLandmarks(group, CHARACTER_FOREHEAD[look.model] * CHARACTER_SCALE);
+    landmarkCache.set(landmarkKey, landmarks);
+  }
+  group.updateMatrixWorld(true);
+  const spots = new Map<BodySpot, { bone: Object3D; offset: Vector3 }>();
+  for (const [spot, point] of Object.entries(landmarks) as Array<[BodySpot, Vec3]>) {
+    const owner = HEAD_SPOT.test(spot) ? head : torso;
+    spots.set(spot, { bone: owner, offset: owner.worldToLocal(new Vector3(...point)) });
+  }
+
+  const skin = handColorOf(root, rightArm.getWorldPosition(new Vector3()).divideScalar(CHARACTER_SCALE));
+  const skinMaterial = new MeshStandardMaterial({ color: skin, roughness: 1, metalness: 0 });
+  const forearmGeometry = new CylinderGeometry(WRIST_RADIUS, FOREARM_RADIUS, 1, 8);
+  forearmGeometry.translate(0, 0.5, 0);
+  const handGeometry = new RoundedBoxGeometry(
+    HAND_WIDTH,
+    HAND_LENGTH,
+    HAND_HALF_DEPTH * 2,
+    2,
+    0.032,
+  );
+  const forearm = new Mesh(forearmGeometry, skinMaterial);
+  const hand = new Mesh(handGeometry, skinMaterial);
+  forearm.visible = false;
+  hand.visible = false;
+  group.add(forearm, hand);
+
+  const shadowGeometry = new CircleGeometry(BODY_RADIUS, 20);
+  shadowGeometry.rotateX(-Math.PI / 2);
+  const shadowMaterial = new MeshBasicMaterial({
+    color: 0x000000,
+    transparent: true,
+    opacity: 0.18,
+    depthWrite: false,
+  });
+  const shadow = new Mesh(shadowGeometry, shadowMaterial);
+  shadow.position.y = 0.01;
+  group.add(shadow);
+
+  const mixer = new AnimationMixer(root);
+  const actionOf = (name: string): AnimationAction => {
+    const clip = AnimationClip.findByName(clone.clips, name);
+    if (!clip) throw new Error(`${look.model}에 ${name} 동작이 없음`);
+    const action = mixer.clipAction(clip);
+    action.play();
+    action.setEffectiveWeight(0);
+    return action;
+  };
+  const gaitActions: Record<Gait, AnimationAction> = {
+    IDLE: actionOf(GAIT_CLIP.IDLE),
+    WALK: actionOf(GAIT_CLIP.WALK),
+    RUN: actionOf(GAIT_CLIP.RUN),
+  };
+  for (const gait of Object.keys(gaitActions) as Gait[]) {
+    gaitActions[gait].setEffectiveTimeScale(GAIT_TIME_SCALE[gait]);
+  }
+  const sitAction = actionOf("sit");
+  const gaitWeight: Record<Gait, number> = { IDLE: 1, WALK: 0, RUN: 0 };
 
   let targetYaw = 0;
   let gait: Gait = "IDLE";
-  let stepPhase = 0;
   let sitAmount = 0;
-  const from = new Vector3();
-  const to = new Vector3();
+  let gesture: GestureMotion | null = null;
+  let gestureWeight = 0;
+  let reading: { hand: Vec3; spot: Vec3; weight: number } | null = null;
 
-  const placeHand = (gesture: GestureMotion | null) => {
-    const hand = gesture ? handAt(gesture.kind, gesture.seconds) : null;
-    from.set(...SPOTS[hand?.from ?? "REST"]);
-    to.set(...SPOTS[hand?.to ?? "REST"]);
-    reach(rightArm, from.lerp(to, smoothstep(Math.min(1, Math.max(0, hand?.blend ?? 0)))));
+  const spotPoint = (spot: BodySpot, out: Vector3) => {
+    const { bone: owner, offset } = spots.get(spot)!;
+    return owner.localToWorld(out.copy(offset));
   };
-  placeHand(null);
+
+  const reachWithHand = () => {
+    const { inverse, groupTurn, torsoTurn, parentTurn, turn } = work;
+    group.updateMatrixWorld(true);
+    inverse.copy(group.matrixWorld).invert();
+    group.getWorldQuaternion(groupTurn).invert();
+
+    const motion = gesture ? handAt(gesture.kind, gesture.seconds) : null;
+    spotPoint(motion?.from ?? "REST", work.from);
+    spotPoint(motion?.to ?? "REST", work.to);
+    const blend = smoothstep(Math.min(1, Math.max(0, motion?.blend ?? 0)));
+    const target = work.target.lerpVectors(work.from, work.to, blend);
+    const targetWorld = toVec3(target);
+    target.applyMatrix4(inverse);
+
+    const shoulder = rightArm.getWorldPosition(work.shoulder).applyMatrix4(inverse);
+    torsoTurn.copy(groupTurn).multiply(torso.getWorldQuaternion(turn));
+    const pole = work.pole.set(...ELBOW_POLE).applyQuaternion(torsoTurn);
+    const solved = solveArm(toVec3(shoulder), toVec3(target), toVec3(pole));
+
+    // 팔 뼈의 부모(몸통) 기준으로 위팔이 팔꿈치를 향하게 돌린 뒤 걷기 동작 자세와 섞음
+    const aim = work.aim.set(...solved.elbow).sub(shoulder).normalize();
+    parentTurn.copy(torsoTurn).invert();
+    aim.applyQuaternion(parentTurn);
+    rightArm.quaternion.slerp(turn.setFromUnitVectors(ARM_AXIS, aim), gestureWeight);
+    rightArm.updateMatrixWorld(true);
+
+    const elbow = rightArm.localToWorld(work.elbow.copy(ELBOW_LOCAL)).applyMatrix4(inverse);
+    const direction = work.reach.set(...solved.hand).sub(work.aim.set(...solved.elbow)).normalize();
+    forearm.position.copy(elbow);
+    forearm.quaternion.setFromUnitVectors(work.up, direction);
+    forearm.scale.set(gestureWeight, FOREARM * gestureWeight, gestureWeight);
+    hand.position.copy(elbow).addScaledVector(direction, (FOREARM + HAND_LENGTH / 2) * gestureWeight);
+    // 손가락은 아래팔 방향, 손바닥은 몸 쪽
+    const forward = work.forward.set(0, 0, 1).applyQuaternion(torsoTurn);
+    forward.addScaledVector(direction, -forward.dot(direction)).normalize();
+    const side = work.side.crossVectors(direction, forward);
+    hand.quaternion.setFromRotationMatrix(work.basis.makeBasis(side, direction, forward));
+    hand.scale.setScalar(gestureWeight);
+    forearm.visible = true;
+    hand.visible = true;
+
+    const fingertip = work.fingertip
+      .copy(elbow)
+      .addScaledVector(direction, (FOREARM + HAND_LENGTH) * gestureWeight)
+      .applyMatrix4(group.matrixWorld);
+    reading = {
+      hand: toVec3(fingertip),
+      spot: targetWorld,
+      weight: gestureWeight,
+    };
+  };
 
   return {
     group,
-    setPose: (position, facing, nextGait, sit, gesture) => {
+    setPose: (position, facing, nextGait, sit, nextGesture) => {
       group.position.set(position.x, 0, position.z);
       targetYaw = yawOf(facing);
       gait = nextGait;
-      sitAmount = sit * sit * (3 - 2 * sit);
-      placeHand(gesture);
+      sitAmount = smoothstep(Math.min(1, Math.max(0, sit)));
+      gesture = nextGesture;
     },
     snapPose: (position, facing) => {
       group.position.set(position.x, 0, position.z);
@@ -179,16 +359,45 @@ export function createCharacterView(kit: ShapeKit, outfit: Outfit): CharacterVie
       gait = "IDLE";
     },
     animate: (deltaSeconds) => {
-      const blend = 1 - Math.exp(-TURN_SHARPNESS * deltaSeconds);
-      group.rotation.y += shortestTurn(group.rotation.y, targetYaw) * blend;
+      const turnBlend = 1 - Math.exp(-TURN_SHARPNESS * deltaSeconds);
+      group.rotation.y += shortestTurn(group.rotation.y, targetYaw) * turnBlend;
 
-      const bounce = BOUNCE[gait];
-      stepPhase = bounce.steps === 0 ? 0 : stepPhase + deltaSeconds * bounce.steps * Math.PI;
-      body.position.y = Math.abs(Math.sin(stepPhase)) * bounce.height + SIT_LIFT * sitAmount;
-      legs.rotation.x = (-Math.PI / 2) * sitAmount;
+      const gaitBlend = 1 - Math.exp(-GAIT_SHARPNESS * deltaSeconds);
+      for (const each of Object.keys(gaitWeight) as Gait[]) {
+        gaitWeight[each] += ((each === gait ? 1 : 0) - gaitWeight[each]) * gaitBlend;
+        gaitActions[each].setEffectiveWeight(gaitWeight[each] * (1 - sitAmount));
+      }
+      sitAction.setEffectiveWeight(sitAmount);
+      mixer.update(deltaSeconds);
+      for (const leg of legs) leg.quaternion.slerp(LEG_SEATED, sitAmount);
+      rightArm.quaternion.slerp(ARM_SEATED.right, sitAmount);
+      leftArm.quaternion.slerp(ARM_SEATED.left, sitAmount);
+      body.position.y = SIT_LIFT * sitAmount;
+
+      const fade = deltaSeconds / GESTURE_FADE_SECONDS;
+      gestureWeight = Math.min(1, Math.max(0, gestureWeight + (gesture ? fade : -fade)));
+      const lowered = work.turn.slerpQuaternions(LEFT_ARM_LOWERED.standing, LEFT_ARM_LOWERED.seated, sitAmount);
+      leftArm.quaternion.slerp(lowered, gestureWeight);
+      if (gestureWeight > 0) {
+        reachWithHand();
+      } else {
+        forearm.visible = false;
+        hand.visible = false;
+        reading = null;
+      }
     },
+    handReach: () => reading,
     dispose: () => {
       group.removeFromParent();
+      mixer.stopAllAction();
+      mixer.uncacheRoot(root);
+      vestment?.dispose();
+      clone.dispose();
+      forearmGeometry.dispose();
+      handGeometry.dispose();
+      skinMaterial.dispose();
+      shadowGeometry.dispose();
+      shadowMaterial.dispose();
     },
   };
 }

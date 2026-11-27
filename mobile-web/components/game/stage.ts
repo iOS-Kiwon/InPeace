@@ -22,11 +22,10 @@ import type { Gait } from "@/game/session";
 import type { TapHit } from "@/game/tapTarget";
 import { WORLD, type PlaceId, type Vec2 } from "@/game/worldMap";
 import { createCameraRig, type CameraSubject } from "./cameraRig";
+import { PLAYER_LOOK } from "@/game/art/looks";
 import { createCharacterView } from "./characterView";
-import { createCrowdView } from "./crowdView";
+import { createCrowdView, type HandReach } from "./crowdView";
 import type { ModelLibrary } from "./modelLibrary";
-import { PLAYER_OUTFIT } from "./outfits";
-import { createShapeKit } from "./shapeKit";
 import { PALETTE } from "./palette";
 import { createPlaceView, type PlaceView } from "./placeView";
 
@@ -59,8 +58,10 @@ export type Stage = {
       followRange: { minX: number; maxX: number };
     },
   ) => void;
-  // 그리기 부담 확인용. 직전 프레임의 그리기 호출 수, 삼각형 수, 최근 프레임 간격 평균, 만든 셰이더 수
-  stats: () => { calls: number; triangles: number; frameMs: number; programs: number };
+  // 그리기 부담 확인용. 직전 프레임의 그리기 호출 수, 삼각형 수, 최근 프레임 간격 평균, 만든 셰이더 수, GPU 자원 수
+  stats: () => { calls: number; triangles: number; frameMs: number; programs: number; memory: { geometries: number; textures: number } };
+  // 동작 확인용. 손을 쓰는 사람마다 덧붙인 손과 짚을 곳의 월드 좌표. 내 캐릭터의 id는 "player"
+  handReaches: () => HandReach[];
   onFrame: (callback: (deltaSeconds: number) => void) => void;
   // 화면 좌표는 브라우저 창 기준 CSS 픽셀
   pickGround: (clientX: number, clientY: number) => TapHit | null;
@@ -90,11 +91,9 @@ export function createStage(container: HTMLElement, library: ModelLibrary): Stag
   const camera = new PerspectiveCamera(FOLLOW_FOV_DEGREES, 1, 0.1, 300);
   const cameraRig = createCameraRig(camera);
 
-  // 사람 도형과 옷 재질은 내 캐릭터와 NPC가 함께 씀
-  const peopleKit = createShapeKit();
-  const character = createCharacterView(peopleKit, PLAYER_OUTFIT);
+  const character = createCharacterView(library, PLAYER_LOOK);
   scene.add(character.group);
-  const crowd = createCrowdView(peopleKit);
+  const crowd = createCrowdView(library);
   scene.add(crowd.group);
   const subject: CameraSubject = {
     position: { x: 0, z: 0 },
@@ -275,7 +274,16 @@ export function createStage(container: HTMLElement, library: ModelLibrary): Stag
       frameCallbacks.push(callback);
     },
     pickGround,
-    stats: () => ({ ...drawn, frameMs, programs: renderer.info.programs?.length ?? 0 }),
+    stats: () => ({
+      ...drawn,
+      frameMs,
+      programs: renderer.info.programs?.length ?? 0,
+      memory: { ...renderer.info.memory },
+    }),
+    handReaches: () => {
+      const mine = character.handReach();
+      return [...(mine ? [{ id: "player", ...mine }] : []), ...crowd.handReaches()];
+    },
     dispose: () => {
       renderer.setAnimationLoop(null);
       document.removeEventListener("visibilitychange", onVisibility);
@@ -285,7 +293,6 @@ export function createStage(container: HTMLElement, library: ModelLibrary): Stag
       placeView?.dispose();
       character.dispose();
       crowd.dispose();
-      peopleKit.dispose();
       markerGeometry.dispose();
       markerMaterial.dispose();
       library.dispose();

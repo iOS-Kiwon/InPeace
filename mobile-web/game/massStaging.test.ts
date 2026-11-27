@@ -12,7 +12,7 @@ import {
   type ActorPose,
 } from "./massStaging";
 import { pathLength, samplePath } from "./pathfinder";
-import { HEAD_HEIGHT, HEAD_WIDTH, seatedHeadTop } from "./bodyScale";
+import { HEAD_HEIGHT, HEAD_TOP, HEAD_WIDTH, SIT_SHIFT, seatedHeadTop } from "./bodyScale";
 import { SEATED_EYE_HEIGHT, STANDING_EYE_HEIGHT } from "./firstPersonView";
 import { BODY_RADIUS, WORLD, distance, isWalkable, rectOf, type Vec2 } from "./worldMap";
 
@@ -173,6 +173,14 @@ describe("1인칭에서 사제·독서자가 보임", () => {
   const lean = (from: Vec2, to: Vec2, t: number) => ({
     x: from.x + (to.x - from.x) * t,
     z: from.z + (to.z - from.z) * t,
+  });
+
+  it("머리 범위는 가장 높은 머리카락 꼭대기와 가장 넓은 머리까지 덮음", () => {
+    for (const sit of [0, 1]) {
+      const center = seatedHeadTop(sit) - HEAD_HEIGHT / 2;
+      expect(HEAD_TOP + SIT_SHIFT * sit - center).toBeLessThan(HEAD_CLEARANCE);
+    }
+    expect(HEAD_WIDTH / 2).toBeLessThan(HEAD_CLEARANCE);
   });
 
   it("모든 사용자 자리 x 모든 장면에서 서 있는 사제·독서자 머리까지 시선이 신자 머리에 가리지 않음", () => {

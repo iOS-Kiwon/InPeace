@@ -7,7 +7,7 @@ import {
   FOLLOW_LOOK_HEIGHT,
   followCameraX,
 } from "./followCamera";
-import { CHARACTER_HEIGHT } from "./bodyScale";
+import { HEAD_TOP } from "./bodyScale";
 import { createSession, followRangeOf } from "./session";
 import { WORLD, isWalkable, type PlaceId } from "./worldMap";
 
@@ -45,7 +45,7 @@ describe("3인칭 따라가기 카메라", () => {
             const cx = followCameraX(x, range, aspect);
             const eye: V = [cx, FOLLOW_HEIGHT, z + FOLLOW_BACK];
             const target: V = [cx, FOLLOW_LOOK_HEIGHT, z - FOLLOW_LOOK_AHEAD];
-            for (const y of [0, CHARACTER_HEIGHT]) {
+            for (const y of [0, HEAD_TOP]) {
               const [nx, ny] = project(eye, target, [x, y, z], aspect);
               expect(Math.abs(nx), `${x},${z}`).toBeLessThan(0.95);
               expect(Math.abs(ny), `${x},${z}`).toBeLessThan(0.95);

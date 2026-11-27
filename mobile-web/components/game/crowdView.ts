@@ -1,17 +1,20 @@
 import { Group } from "three";
+import { lookOf } from "@/game/art/looks";
 import type { ActorPose, GestureMotion } from "@/game/massStaging";
 import { createCharacterView, type CharacterView } from "./characterView";
-import { PRIEST_OUTFIT, congregationOutfit } from "./outfits";
-import type { ShapeKit } from "./shapeKit";
+import type { ModelLibrary } from "./modelLibrary";
+
+export type HandReach = NonNullable<ReturnType<CharacterView["handReach"]>> & { id: string };
 
 export type CrowdView = {
   group: Group;
   setPoses: (poses: ActorPose[], gesture: GestureMotion | null) => void;
   animate: (deltaSeconds: number) => void;
+  handReaches: () => HandReach[];
   dispose: () => void;
 };
 
-export function createCrowdView(kit: ShapeKit): CrowdView {
+export function createCrowdView(library: ModelLibrary): CrowdView {
   const group = new Group();
   const people = new Map<string, CharacterView>();
 
@@ -23,10 +26,7 @@ export function createCrowdView(kit: ShapeKit): CrowdView {
         present.add(pose.id);
         let person = people.get(pose.id);
         if (!person) {
-          person = createCharacterView(
-            kit,
-            pose.role === "PRIEST" ? PRIEST_OUTFIT : congregationOutfit(pose.id),
-          );
+          person = createCharacterView(library, lookOf(pose.role, pose.id));
           person.snapPose(pose.position, pose.facing);
           group.add(person.group);
           people.set(pose.id, person);
@@ -48,6 +48,11 @@ export function createCrowdView(kit: ShapeKit): CrowdView {
     animate: (deltaSeconds) => {
       for (const person of people.values()) person.animate(deltaSeconds);
     },
+    handReaches: () =>
+      [...people].flatMap(([id, person]) => {
+        const reach = person.handReach();
+        return reach ? [{ id, ...reach }] : [];
+      }),
     dispose: () => {
       for (const person of people.values()) person.dispose();
       people.clear();

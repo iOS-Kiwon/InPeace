@@ -1,13 +1,21 @@
 import { describe, expect, it } from "vitest";
+import { CHARACTER_HEAD } from "./art/modelManifest";
 import {
   BODY_LANDMARKS,
   CHARACTER_HEIGHT,
+  CHARACTER_SCALE,
+  HAND_HALF_DEPTH,
   HEAD_HEIGHT,
+  HEAD_TOP,
   HEAD_WIDTH,
   SEATED_EYE_HEIGHT,
   SEAT_SURFACE_HEIGHT,
+  SIT_LIFT,
+  SIT_SHIFT,
   STANDING_EYE_HEIGHT,
+  TOUCH_SPOTS,
   seatedHeadTop,
+  touchLandmarks,
 } from "./bodyScale";
 import type { BodySpot } from "./massScript";
 import { WORLD } from "./worldMap";
@@ -68,5 +76,39 @@ describe("몸 크기", () => {
       expect(y, spot).toBeGreaterThan(0);
       expect(y, spot).toBeLessThanOrEqual(CHARACTER_HEIGHT);
     }
+  });
+
+  it("머리 폭과 꼭대기는 쓰는 캐릭터 중 가장 큰 값", () => {
+    const heads = Object.values(CHARACTER_HEAD);
+    for (const head of heads) {
+      expect(head.halfWidth * 2 * CHARACTER_SCALE).toBeLessThanOrEqual(HEAD_WIDTH + 1e-9);
+      expect(head.top * CHARACTER_SCALE).toBeLessThanOrEqual(HEAD_TOP + 1e-9);
+    }
+    expect(heads.some((head) => Math.abs(head.top * CHARACTER_SCALE - HEAD_TOP) < 1e-9)).toBe(true);
+    expect(HEAD_TOP).toBeGreaterThanOrEqual(CHARACTER_HEIGHT);
+  });
+
+  it("앉으면 몸통이 앉는 면 높이로 내려가고, 눈과 머리도 같은 만큼 내려감", () => {
+    expect(SIT_SHIFT).toBeLessThan(0);
+    expect(SEATED_EYE_HEIGHT - STANDING_EYE_HEIGHT).toBeCloseTo(SIT_SHIFT, 9);
+    expect(seatedHeadTop(1) - seatedHeadTop(0)).toBeCloseTo(SIT_SHIFT, 9);
+    expect(SIT_LIFT).toBeGreaterThan(0);
+  });
+
+  it("짚는 곳은 몸 겉면에서 손 두께 절반만큼 앞", () => {
+    const flat = touchLandmarks(() => 0.2);
+    for (const spot of TOUCH_SPOTS) expect(flat[spot][2], spot).toBeCloseTo(0.2 + HAND_HALF_DEPTH, 9);
+    expect(flat.REST).toEqual(BODY_LANDMARKS.REST);
+    expect(flat.CHEST_OUT).toEqual(BODY_LANDMARKS.CHEST_OUT);
+  });
+
+  it("손바닥 넓이 안에 튀어나온 면이 있으면 그 면에 맞춤", () => {
+    const [x, y] = BODY_LANDMARKS.CHEST;
+    const bump = touchLandmarks((px, py) => (px === x && py > y ? 0.25 : 0.15));
+    expect(bump.CHEST[2]).toBeCloseTo(0.25 + HAND_HALF_DEPTH, 9);
+  });
+
+  it("앞에서 몸이 안 보이는 곳은 기본 좌표를 씀", () => {
+    expect(touchLandmarks(() => null)).toEqual(BODY_LANDMARKS);
   });
 });

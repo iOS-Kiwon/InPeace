@@ -249,7 +249,7 @@ export function gestureCameraOf(map: PlaceMap, seat: Seat): GestureCamera {
   const aisle = propOf(map, "AISLE").center.x;
   const side = Math.sign(seat.position.x - aisle);
   return {
-    eye: { x: aisle + side * 0.35, y: STANDING_EYE_HEIGHT, z: stand.z + seat.facing.z * 2.1 },
-    target: { x: stand.x, y: CHARACTER_HEIGHT / 2, z: stand.z },
+    eye: { x: aisle + side * 0.5, y: STANDING_EYE_HEIGHT, z: stand.z + seat.facing.z * 2.2 },
+    target: { x: stand.x, y: CHARACTER_HEIGHT * 0.55, z: stand.z },
   };
 }

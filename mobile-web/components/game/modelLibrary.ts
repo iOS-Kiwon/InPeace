@@ -17,13 +17,14 @@ import {
   MODEL_MANIFEST,
   isCharacter,
   modelUrl,
+  type CharacterTint,
   type ModelId,
   type ModelPack,
   type TintPart,
 } from "@/game/art/modelManifest";
 import { pastelHex, pastelize, tintCell } from "@/game/art/pastel";
 
-export type CharacterTint = Partial<Record<TintPart, number>>;
+export type { CharacterTint };
 
 export type CharacterClone = {
   root: Object3D;
