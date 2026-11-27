@@ -1,8 +1,7 @@
 import { rectOf, type PlaceMap, type PropKind, type Seat, type Vec2 } from "./worldMap";
 
+export { SEATED_EYE_HEIGHT, STANDING_EYE_HEIGHT } from "./bodyScale";
 export const FIRST_PERSON_FOV_DEGREES = 72;
-export const SEATED_EYE_HEIGHT = 1.5;
-export const STANDING_EYE_HEIGHT = 1.85;
 // 가장 좁게 보는 기준 화면 390x844
 export const NARROWEST_ASPECT = 390 / 844;
 

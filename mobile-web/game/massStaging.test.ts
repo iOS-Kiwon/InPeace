@@ -12,6 +12,7 @@ import {
   type ActorPose,
 } from "./massStaging";
 import { pathLength, samplePath } from "./pathfinder";
+import { HEAD_HEIGHT, HEAD_WIDTH, seatedHeadTop } from "./bodyScale";
 import { SEATED_EYE_HEIGHT, STANDING_EYE_HEIGHT } from "./firstPersonView";
 import { BODY_RADIUS, WORLD, distance, isWalkable, rectOf, type Vec2 } from "./worldMap";
 
@@ -166,9 +167,9 @@ describe("자리 주변 위치", () => {
 });
 
 describe("1인칭에서 사제·독서자가 보임", () => {
-  const HEAD_CLEARANCE = 0.6;
+  const HEAD_CLEARANCE = HEAD_WIDTH / 2 + 0.2;
   const readerSeat = church.seats.find((seat) => seat.id === READER_SEAT_ID)!;
-  const headHeight = (pose: ActorPose) => 1.25 + 0.13 * pose.sit;
+  const headHeight = (pose: ActorPose) => seatedHeadTop(pose.sit) - HEAD_HEIGHT / 2;
   const lean = (from: Vec2, to: Vec2, t: number) => ({
     x: from.x + (to.x - from.x) * t,
     z: from.z + (to.z - from.z) * t,
@@ -204,6 +205,26 @@ describe("1인칭에서 사제·독서자가 보임", () => {
               `${seat.id} 장면${state.scene + 1} ${target.role} <- ${blocker.id}`,
             ).toBeGreaterThan(HEAD_CLEARANCE);
           }
+        }
+      }
+    }
+  });
+
+  it("독서대에 선 독서자 얼굴이 모든 사용자 자리에서 독서대에 가리지 않음", () => {
+    const ambo = church.props.find((prop) => prop.kind === "AMBO")!;
+    const rect = rectOf(ambo);
+    const reading = states.filter((state) => state.leadIn === 0 && state.scene === 4 && !state.gesture);
+    const reader = poseOf(reading[Math.floor(reading.length / 2)], READER_SEAT_ID);
+    expect(reader.walking).toBe(false);
+    for (const seat of playerSeats) {
+      for (const standing of [0, 1]) {
+        const me = lean(seat.position, pewStandSpot(seat), standing);
+        const eyeY = SEATED_EYE_HEIGHT + (STANDING_EYE_HEIGHT - SEATED_EYE_HEIGHT) * standing;
+        for (let t = 0; t <= 1; t += 0.01) {
+          const x = me.x + (reader.position.x - me.x) * t;
+          const z = me.z + (reader.position.z - me.z) * t;
+          if (x < rect.minX || x > rect.maxX || z < rect.minZ || z > rect.maxZ) continue;
+          expect(eyeY + (headHeight(reader) - eyeY) * t, `${seat.id} standing=${standing}`).toBeGreaterThan(ambo.height);
         }
       }
     }

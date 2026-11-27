@@ -6,6 +6,7 @@ import {
   PlaneGeometry,
   type Object3D,
 } from "three";
+import { CHARACTER_HEIGHT, SEAT_SURFACE_HEIGHT } from "@/game/bodyScale";
 import {
   rectOf,
   type Door,
@@ -30,7 +31,7 @@ export type PlaceView = {
 
 const SEE_THROUGH_OPACITY = 0.35;
 // 캐릭터 키보다 낮은 소품은 몸 일부만 가리므로 비치게 하지 않음
-const SEE_THROUGH_MIN_HEIGHT = 1.7;
+const SEE_THROUGH_MIN_HEIGHT = CHARACTER_HEIGHT;
 
 type Side = "N" | "S" | "W" | "E";
 
@@ -251,7 +252,7 @@ const PROP_BUILDERS: Record<PropKind, PropBuilder> = {
   PEW: (kit, prop, map) => {
     const { center, size, height } = prop;
     const rect = rectOf(prop);
-    const seat = height * 0.5;
+    const seat = SEAT_SURFACE_HEIGHT;
     const back = 0.14;
     const parts = [
       kit.box(PALETTE.wood, [size.x - 0.06, seat, size.z - back], [center.x, seat / 2, center.z - back / 2]),
@@ -283,9 +284,10 @@ const PROP_BUILDERS: Record<PropKind, PropBuilder> = {
   PRIEST_CHAIR: (kit, prop) => {
     const { center, size, height } = prop;
     const rect = rectOf(prop);
+    const base = SEAT_SURFACE_HEIGHT - 0.06;
     return [
-      kit.box(PALETTE.wood, [size.x - 0.06, 0.5, size.z - 0.14], [center.x, 0.25, center.z + 0.07]),
-      kit.box(PALETTE.aisle, [size.x * 0.8, 0.06, size.z * 0.6], [center.x, 0.53, center.z + 0.08]),
+      kit.box(PALETTE.wood, [size.x - 0.06, base, size.z - 0.14], [center.x, base / 2, center.z + 0.07]),
+      kit.box(PALETTE.aisle, [size.x * 0.8, 0.06, size.z * 0.6], [center.x, base + 0.03, center.z + 0.08]),
       slab(kit, PALETTE.woodDark, "N", rect.minZ, [rect.minX, rect.maxX], height, 0.14, -0.14),
     ];
   },

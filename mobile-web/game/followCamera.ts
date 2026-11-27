@@ -1,3 +1,5 @@
+import { CHARACTER_HEIGHT } from "./bodyScale";
+
 // 3인칭 따라가기 카메라의 자리. 화면 코드의 카메라와 이 계산이 같은 값을 씀
 export const FOLLOW_HEIGHT = 12;
 export const FOLLOW_BACK = 10;
@@ -5,7 +7,6 @@ export const FOLLOW_LOOK_AHEAD = 3.5;
 export const FOLLOW_LOOK_HEIGHT = 1;
 export const FOLLOW_FOV_DEGREES = 58;
 
-const CHARACTER_TOP = 1.7;
 const EDGE_MARGIN = 0.8;
 
 export type FollowRange = { minX: number; maxX: number };
@@ -15,7 +16,7 @@ export function followHalfWidth(aspect: number): number {
   const fy = FOLLOW_LOOK_HEIGHT - FOLLOW_HEIGHT;
   const fz = -(FOLLOW_BACK + FOLLOW_LOOK_AHEAD);
   const length = Math.hypot(fy, fz);
-  const depth = ((CHARACTER_TOP - FOLLOW_HEIGHT) * fy + -FOLLOW_BACK * fz) / length;
+  const depth = ((CHARACTER_HEIGHT - FOLLOW_HEIGHT) * fy + -FOLLOW_BACK * fz) / length;
   return depth * Math.tan((FOLLOW_FOV_DEGREES * Math.PI) / 360) * aspect;
 }
 

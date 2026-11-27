@@ -1,3 +1,7 @@
+import { BODY_RADIUS } from "./bodyScale";
+
+export { BODY_RADIUS };
+
 export type Vec2 = { x: number; z: number };
 
 export type Rect = { minX: number; maxX: number; minZ: number; maxZ: number };
@@ -52,7 +56,6 @@ export type PlaceMap = {
 };
 
 // 좌표 단위는 미터. x는 오른쪽, z는 화면 앞쪽(남쪽)이 양수. 장소마다 원점이 따로임
-export const BODY_RADIUS = 0.35;
 export const SIT_RANGE = 1.5;
 
 const EPSILON = 1e-6;
@@ -111,10 +114,11 @@ export const COURTYARD_START: { position: Vec2; facing: Vec2 } = {
 };
 
 const PEW_ROW_Z = [-3, -1, 1, 3, 5];
-const PEW_CENTER_X = 2.9;
-const PEW_WIDTH = 3.4;
+const PEW_CENTER_X = 3.075;
+const PEW_WIDTH = 3.75;
+const PEW_HEIGHT = 0.5;
 // 칸 1을 통로에서 조금 떨어뜨려야 그 칸 신자 머리가 사제석·독서대로 가는 시선 밖에 놓임
-const SEAT_X = [1.7, 2.8, 3.5, 4.2];
+const SEAT_X = [1.7, 2.8, 3.72, 4.64];
 // 세로 화면 1인칭에서 제대·독서대·사제석이 한 화면에 들어오는 뒤쪽 줄의 통로 쪽 칸만 사용자 자리
 const PLAYER_ROWS = new Set([3, 4]);
 // "줄-좌우-칸" 형식. 통로 쪽 칸(0)은 뒷줄에서 사제·독서자를 보는 시선을 머리로 가리므로 비워 둠
@@ -148,7 +152,7 @@ PEW_ROW_Z.forEach((z, row) => {
   for (const side of ["L", "R"] as const) {
     const sign = side === "L" ? -1 : 1;
     const pewId = `pew-${row}-${side}`;
-    pews.push(prop(pewId, "PEW", [sign * PEW_CENTER_X, z], [PEW_WIDTH, 0.7], 0.9));
+    pews.push(prop(pewId, "PEW", [sign * PEW_CENTER_X, z], [PEW_WIDTH, 0.7], PEW_HEIGHT));
     SEAT_X.forEach((x, slot) => {
       const key = `${row}-${side}-${slot}`;
       const occupant =
@@ -172,8 +176,8 @@ const CHURCH: PlaceMap = {
   props: [
     prop("aisle", "AISLE", [0, 2.5], [2, 17], 0.02, false),
     prop("cross", "CROSS", [0, -10.9], [1.4, 0.2], 2.4, false),
-    prop("altar", "ALTAR", [0, -7.5], [2.4, 1.1], 1),
-    prop("ambo", "AMBO", [-2.4, -6.8], [0.8, 0.8], 1.2),
+    prop("altar", "ALTAR", [0, -7.5], [2.4, 1.1], 0.7),
+    prop("ambo", "AMBO", [-2.4, -6.8], [0.8, 0.8], 0.75),
     prop("priest-chair", "PRIEST_CHAIR", [2.4, -9], [0.9, 0.9], 1.3),
     ...pews,
   ],

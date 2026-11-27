@@ -14,6 +14,7 @@ import {
   WebGLRenderer,
   type Object3D,
 } from "three";
+import { BODY_LANDMARKS, CHARACTER_HEIGHT, HEAD_HEIGHT, SEATED_EYE_HEIGHT } from "@/game/bodyScale";
 import type { CameraView } from "@/game/experienceFlow";
 import { FOLLOW_FOV_DEGREES } from "@/game/followCamera";
 import type { ActorPose, GestureCamera, GestureMotion } from "@/game/massStaging";
@@ -99,7 +100,7 @@ export function createStage(container: HTMLElement, library: ModelLibrary): Stag
     position: { x: 0, z: 0 },
     facing: { x: 0, z: -1 },
     gaze: null,
-    eyeHeight: 1.5,
+    eyeHeight: SEATED_EYE_HEIGHT,
     gestureCamera: null,
     followRange: { minX: 0, maxX: 0 },
     aspect: 1,
@@ -181,7 +182,7 @@ export function createStage(container: HTMLElement, library: ModelLibrary): Stag
 
   // 카메라에서 캐릭터 가슴·머리로 가는 선을 가리는 소품은 비쳐 보이게 함
   const sightRay = new Raycaster();
-  const sightTargets = [0.7, 1.25];
+  const sightTargets = [BODY_LANDMARKS.CHEST[1], CHARACTER_HEIGHT - HEAD_HEIGHT / 2];
   const sightPoint = new Vector3();
   const covering = new Set<string>();
   const revealCharacter = () => {

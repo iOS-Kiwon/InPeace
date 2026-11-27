@@ -1,3 +1,4 @@
+import { CHARACTER_HEIGHT, STANDING_EYE_HEIGHT } from "./bodyScale";
 import type { MassState } from "./massDirector";
 import { GESTURE_LEAD_SECONDS, SCENES, type GestureKind, type Station } from "./massScript";
 import { findPath, pathLength, samplePath, type Path } from "./pathfinder";
@@ -248,7 +249,7 @@ export function gestureCameraOf(map: PlaceMap, seat: Seat): GestureCamera {
   const aisle = propOf(map, "AISLE").center.x;
   const side = Math.sign(seat.position.x - aisle);
   return {
-    eye: { x: aisle + side * 0.35, y: 1.35, z: stand.z + seat.facing.z * 2.1 },
-    target: { x: stand.x, y: 0.95, z: stand.z },
+    eye: { x: aisle + side * 0.35, y: STANDING_EYE_HEIGHT, z: stand.z + seat.facing.z * 2.1 },
+    target: { x: stand.x, y: CHARACTER_HEIGHT / 2, z: stand.z },
   };
 }
