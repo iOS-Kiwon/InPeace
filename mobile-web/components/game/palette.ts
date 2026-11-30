@@ -1,3 +1,5 @@
+export { ACCENT_COLORS, BASE_COLORS, DETAIL_COLORS, TOY_COLORS, type ToyColor } from "@/game/art/toyPalette";
+
 export const PALETTE = {
   sky: 0xbfe3f2,
   churchBackdrop: 0x5a4a44,

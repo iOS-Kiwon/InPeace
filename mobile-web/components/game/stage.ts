@@ -27,6 +27,7 @@ import { applyLighting } from "./lighting";
 import type { ModelLibrary } from "./modelLibrary";
 import { PALETTE } from "./palette";
 import { createPlaceView, type PlaceView } from "./placeView";
+import { disposeToyMaterials } from "./toyKit";
 
 const MAX_PIXEL_RATIO = 2;
 const MAX_FRAME_SECONDS = 0.1;
@@ -294,6 +295,7 @@ export function createStage(container: HTMLElement, library: ModelLibrary): Stag
       markerGeometry.dispose();
       markerMaterial.dispose();
       library.dispose();
+      disposeToyMaterials();
       renderer.dispose();
       // 브라우저의 WebGL 컨텍스트 개수 제한 때문에 가비지 컬렉션을 기다리지 않고 바로 반납
       renderer.forceContextLoss();

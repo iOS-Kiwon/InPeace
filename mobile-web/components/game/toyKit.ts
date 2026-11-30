@@ -1,0 +1,361 @@
+import {
+  BufferAttribute,
+  CapsuleGeometry,
+  ConeGeometry,
+  CylinderGeometry,
+  ExtrudeGeometry,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Object3D,
+  RingGeometry,
+  Shape,
+  SkinnedMesh,
+  SphereGeometry,
+  type BufferGeometry,
+  type Material,
+} from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { planMerge } from "@/game/art/mergePlan";
+import { TOY_COLORS, type ToyColor } from "./palette";
+
+export type Finish = "MATTE" | "GLOSS";
+type Triple = [number, number, number];
+
+const ROUGHNESS: Record<Finish, number> = { MATTE: 0.8, GLOSS: 0.42 };
+const SHADOW_COLOR = 0x1a1f2b;
+const SHADOW_LIFT = 0.012;
+// 이보다 작은 구는 면을 줄여도 티가 안 남
+const SMALL_BALL = 0.2;
+
+// 장소가 바뀌어도 캐릭터와 신자가 같은 재질을 계속 쓰므로 무대 전체가 함께 씀
+const materials = new Map<string, MeshStandardMaterial>();
+let shadowMaterial: MeshBasicMaterial | null = null;
+
+/** 같은 색과 마감이면 늘 같은 재질 객체. 해제는 disposeToyMaterials로만 */
+export function toyMaterial(color: ToyColor, finish: Finish = "GLOSS"): MeshStandardMaterial {
+  const key = `${color}/${finish}`;
+  let found = materials.get(key);
+  if (!found) {
+    found = new MeshStandardMaterial({ color: TOY_COLORS[color], roughness: ROUGHNESS[finish], metalness: 0 });
+    found.name = key;
+    materials.set(key, found);
+  }
+  return found;
+}
+
+function contactShadowMaterial(): MeshBasicMaterial {
+  shadowMaterial ??= new MeshBasicMaterial({
+    color: SHADOW_COLOR,
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+  });
+  return shadowMaterial;
+}
+
+/** 무대를 버릴 때 한 번. 해제 뒤 다시 쓰면 새로 만듦 */
+export function disposeToyMaterials(): void {
+  for (const material of materials.values()) material.dispose();
+  materials.clear();
+  shadowMaterial?.dispose();
+  shadowMaterial = null;
+}
+
+export type ToyShapeOptions = { finish?: Finish; castShadow?: boolean };
+
+/** geometry는 이 메시 하나가 가짐 */
+export function toyMesh(
+  geometry: BufferGeometry,
+  color: ToyColor,
+  position: Triple,
+  { finish, castShadow = true }: ToyShapeOptions = {},
+): Mesh {
+  const mesh = new Mesh(geometry, toyMaterial(color, finish));
+  mesh.position.set(...position);
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+export function roundedBox(
+  color: ToyColor,
+  size: Triple,
+  position: Triple,
+  { radius = 0.08, segments = 3, ...options }: ToyShapeOptions & { radius?: number; segments?: number } = {},
+): Mesh {
+  // 반지름이 짧은 변의 절반을 넘으면 면이 뒤집힘
+  const safe = Math.min(radius, Math.min(...size) / 2 - 0.001);
+  return toyMesh(new RoundedBoxGeometry(...size, segments, safe), color, position, options);
+}
+
+/** 위가 반원인 판. position은 아래 가운데, 앞면은 +z */
+export function archPanel(
+  color: ToyColor,
+  { width, height, depth }: { width: number; height: number; depth: number },
+  position: Triple,
+  options?: ToyShapeOptions,
+): Mesh {
+  const radius = width / 2;
+  const straight = Math.max(height - radius, 0);
+  const shape = new Shape();
+  shape.moveTo(-radius, 0);
+  shape.lineTo(-radius, straight);
+  shape.absarc(0, straight, radius, Math.PI, 0, true);
+  shape.lineTo(radius, 0);
+  shape.lineTo(-radius, 0);
+  const bevel = Math.min(0.06, depth / 3);
+  const geometry = new ExtrudeGeometry(shape, {
+    depth: depth - bevel * 2,
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: 2,
+    curveSegments: 16,
+  });
+  geometry.translate(0, 0, -depth / 2 + bevel);
+  return toyMesh(geometry, color, position, options);
+}
+
+export function ball(
+  color: ToyColor,
+  radius: number,
+  position: Triple,
+  { scale = [1, 1, 1], segments, ...options }: ToyShapeOptions & { scale?: Triple; segments?: [number, number] } = {},
+): Mesh {
+  const [width, height] = segments ?? (radius * Math.max(...scale) < SMALL_BALL ? [10, 8] : [20, 14]);
+  const mesh = toyMesh(new SphereGeometry(radius, width, height), color, position, options);
+  mesh.scale.set(...scale);
+  return mesh;
+}
+
+/** 세로로 선 캡슐. length는 둥근 끝을 뺀 가운데 길이 */
+export function capsule(
+  color: ToyColor,
+  radius: number,
+  length: number,
+  position: Triple,
+  options?: ToyShapeOptions,
+): Mesh {
+  return toyMesh(new CapsuleGeometry(radius, length, 6, 14), color, position, options);
+}
+
+export function cylinder(
+  color: ToyColor,
+  radius: number,
+  height: number,
+  position: Triple,
+  { top = radius, segments = 16, ...options }: ToyShapeOptions & { top?: number; segments?: number } = {},
+): Mesh {
+  return toyMesh(new CylinderGeometry(top, radius, height, segments), color, position, options);
+}
+
+export function cone(
+  color: ToyColor,
+  radius: number,
+  height: number,
+  position: Triple,
+  { segments = 16, ...options }: ToyShapeOptions & { segments?: number } = {},
+): Mesh {
+  return toyMesh(new ConeGeometry(radius, height, segments), color, position, options);
+}
+
+const noRaycast = () => {};
+
+/** 물건이 바닥에 닿는 곳의 옅은 그림자. position의 y는 닿는 면 높이. 탭에 맞지 않음 */
+export function contactShadow(radiusX: number, radiusZ: number, position: Triple, strength = 0.22): Mesh {
+  const geometry = new RingGeometry(0, 1, 20, 4);
+  geometry.rotateX(-Math.PI / 2);
+  const points = geometry.getAttribute("position");
+  const colors = new Float32Array(points.count * 4);
+  for (let k = 0; k < points.count; k++) {
+    const r = Math.min(Math.hypot(points.getX(k), points.getZ(k)), 1);
+    colors.set([1, 1, 1, strength * (1 - r * r) ** 2], k * 4);
+  }
+  geometry.setAttribute("color", new BufferAttribute(colors, 4));
+  const mesh = new Mesh(geometry, contactShadowMaterial());
+  mesh.scale.set(radiusX, 1, radiusZ);
+  mesh.position.set(position[0], position[1] + SHADOW_LIFT, position[2]);
+  mesh.renderOrder = 1;
+  mesh.raycast = noRaycast;
+  return mesh;
+}
+
+const TREE_BLOBS: Array<[number, number, number, number, "leaf" | "leafLight"]> = [
+  [0, 1.75, 0, 0.78, "leaf"],
+  [-0.42, 1.45, 0.18, 0.55, "leafLight"],
+  [0.45, 1.5, -0.1, 0.58, "leaf"],
+  [0.05, 2.3, 0.05, 0.55, "leafLight"],
+  [0.1, 1.45, 0.45, 0.5, "leaf"],
+];
+
+/** 구를 뭉친 장난감 나무. position은 밑동 */
+export function blobTree(
+  position: Triple,
+  { scale = 1, leaf = "leaf", leafLight = "leafLight" }: { scale?: number; leaf?: ToyColor; leafLight?: ToyColor } = {},
+): Group {
+  const tree = new Group();
+  tree.position.set(...position);
+  tree.add(cylinder("trunk", 0.17 * scale, 1.3 * scale, [0, 0.65 * scale, 0], { top: 0.11 * scale, segments: 12 }));
+  for (const [x, y, z, radius, tone] of TREE_BLOBS) {
+    tree.add(ball(tone === "leaf" ? leaf : leafLight, radius * scale, [x * scale, y * scale, z * scale]));
+  }
+  tree.add(contactShadow(scale, scale, [0, 0, 0], 0.28));
+  return tree;
+}
+
+function propIdOf(node: Object3D, root: Object3D): string | null {
+  for (let at: Object3D | null = node; at; at = at === root ? null : at.parent) {
+    if (typeof at.userData.propId === "string") return at.userData.propId;
+  }
+  return null;
+}
+
+function isMergeable(node: Object3D): node is Mesh {
+  if (!(node instanceof Mesh) || node instanceof InstancedMesh || node instanceof SkinnedMesh) return false;
+  const geometry = node.geometry as BufferGeometry;
+  return (
+    !Array.isArray(node.material) &&
+    geometry.getAttribute("position") !== undefined &&
+    Object.keys(geometry.morphAttributes).length === 0
+  );
+}
+
+function bakeGeometry(mesh: Mesh, toRoot: Matrix4): BufferGeometry {
+  const source = mesh.geometry as BufferGeometry;
+  const baked = source.clone();
+  const material = mesh.material as MeshStandardMaterial;
+  const keep = new Set(["position", "normal", ...(material.vertexColors ? ["color"] : []), ...(material.map ? ["uv"] : [])]);
+  for (const name of Object.keys(baked.attributes)) if (!keep.has(name)) baked.deleteAttribute(name);
+  if (!baked.getAttribute("normal")) baked.computeVertexNormals();
+  baked.clearGroups();
+  const matrix = new Matrix4().multiplyMatrices(toRoot, mesh.matrixWorld);
+  baked.applyMatrix4(matrix);
+  // 거울처럼 뒤집힌 변환은 삼각형 감김 방향도 뒤집혀 앞뒤가 바뀜
+  if (matrix.determinant() < 0) {
+    const index = baked.getIndex();
+    if (index) {
+      for (let k = 0; k < index.count; k += 3) {
+        const second = index.getX(k + 1);
+        index.setX(k + 1, index.getX(k + 2));
+        index.setX(k + 2, second);
+      }
+    } else {
+      for (const attribute of Object.values(baked.attributes)) {
+        for (let k = 0; k < attribute.count; k += 3) {
+          for (let c = 0; c < attribute.itemSize; c++) {
+            const second = attribute.getComponent(k + 1, c);
+            attribute.setComponent(k + 1, c, attribute.getComponent(k + 2, c));
+            attribute.setComponent(k + 2, c, second);
+          }
+        }
+      }
+    }
+  }
+  return baked;
+}
+
+/**
+ * 움직이지 않는 메시를 소품(userData.propId) 묶음 안에서 재질별로 하나로 합침
+ * - 소품 하나만 비치게 하거나 탭으로 가려내야 하므로 묶음 경계는 넘지 않음. 묶음 없는 메시끼리는 합침
+ * - 결과의 각 묶음은 propId를 가진 Group. 그 밖의 userData와 이름은 남지 않음
+ * - 합친 원본 메시의 geometry는 해제하고, 합치지 못하는 객체(InstancedMesh, 숨긴 메시 등)는 위치를 지켜 옮김. root는 다시 쓰지 않음
+ */
+export function mergeByMaterial(root: Object3D): Group {
+  root.updateMatrixWorld(true);
+  const toRoot = root.matrixWorld.clone().invert();
+  const sources: Mesh[] = [];
+  const kept: Object3D[] = [];
+  const visit = (node: Object3D) => {
+    // 숨긴 메시를 합치면 보이게 되므로 숨긴 채로 옮김
+    if (node !== root && !node.visible) {
+      kept.push(node);
+      return;
+    }
+    if (node !== root && isMergeable(node)) sources.push(node);
+    else if (node !== root && !(node.type === "Group" || node.type === "Object3D")) {
+      kept.push(node);
+      return;
+    }
+    for (const child of node.children) visit(child);
+  };
+  visit(root);
+
+  const merged = new Group();
+  merged.position.copy(root.position);
+  merged.quaternion.copy(root.quaternion);
+  merged.scale.copy(root.scale);
+  const rootPropId = typeof root.userData.propId === "string" ? root.userData.propId : null;
+  if (rootPropId) merged.userData.propId = rootPropId;
+  const holders = new Map<string, Group>();
+  const holderOf = (propId: string | null): Group => {
+    if (propId === null || propId === rootPropId) return merged;
+    let holder = holders.get(propId);
+    if (!holder) {
+      holder = new Group();
+      holder.userData.propId = propId;
+      holders.set(propId, holder);
+      merged.add(holder);
+    }
+    return holder;
+  };
+
+  const flagsOf = (mesh: Mesh) =>
+    [mesh.castShadow, mesh.receiveShadow, mesh.raycast === noRaycast, mesh.renderOrder, mesh.frustumCulled].join("/");
+  const buckets = planMerge(
+    sources.map((mesh) => ({
+      group: propIdOf(mesh, root),
+      material: (mesh.material as Material).uuid,
+      flags: flagsOf(mesh),
+    })),
+  );
+  for (const { group, members } of buckets) {
+    const meshes = members.map((index) => sources[index]);
+    let parts = meshes.map((mesh) => bakeGeometry(mesh, toRoot));
+    if (parts.some((part) => !part.index) && parts.some((part) => part.index)) {
+      parts = parts.map((part) => {
+        if (!part.index) return part;
+        const flat = part.toNonIndexed();
+        part.dispose();
+        return flat;
+      });
+    }
+    const geometry = parts.length === 1 ? parts[0] : mergeGeometries(parts, false);
+    if (!geometry) throw new Error(`mergeByMaterial: ${(meshes[0].material as Material).name} 합치기 실패`);
+    if (parts.length > 1) for (const part of parts) part.dispose();
+    const first = meshes[0];
+    const mesh = new Mesh(geometry, first.material);
+    mesh.castShadow = first.castShadow;
+    mesh.receiveShadow = first.receiveShadow;
+    mesh.renderOrder = first.renderOrder;
+    mesh.frustumCulled = first.frustumCulled;
+    if (first.raycast === noRaycast) mesh.raycast = noRaycast;
+    holderOf(group).add(mesh);
+  }
+
+  const keptGeometries = new Set<BufferGeometry>();
+  for (const node of kept) {
+    node.traverse((inner) => {
+      if (inner instanceof Mesh) keptGeometries.add(inner.geometry);
+    });
+    const propId = propIdOf(node, root);
+    node.matrix.multiplyMatrices(toRoot, node.matrixWorld);
+    node.matrix.decompose(node.position, node.quaternion, node.scale);
+    holderOf(propId).add(node);
+  }
+  for (const geometry of new Set(sources.map((mesh) => mesh.geometry as BufferGeometry))) {
+    if (!keptGeometries.has(geometry)) geometry.dispose();
+  }
+  return merged;
+}
+
+/** 재질은 무대가 함께 쓰므로 두고 geometry만 해제 */
+export function disposeGeometries(root: Object3D): void {
+  root.traverse((node) => {
+    if (node instanceof Mesh) node.geometry.dispose();
+  });
+}

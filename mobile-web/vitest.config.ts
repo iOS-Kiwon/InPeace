@@ -9,6 +9,6 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["game/**/*.test.ts"],
+    include: ["game/**/*.test.ts", "components/**/*.test.ts"],
   },
 });

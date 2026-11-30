@@ -1,0 +1,146 @@
+import { BoxGeometry, Group, InstancedMesh, Mesh, Object3D, Raycaster, Vector3, type BufferGeometry } from "three";
+import { describe, expect, it } from "vitest";
+import {
+  archPanel,
+  ball,
+  blobTree,
+  contactShadow,
+  mergeByMaterial,
+  roundedBox,
+  toyMaterial,
+} from "./toyKit";
+
+const meshesOf = (root: Object3D): Mesh[] => {
+  const found: Mesh[] = [];
+  root.traverse((node) => {
+    if (node instanceof Mesh) found.push(node);
+  });
+  return found;
+};
+
+const propIdOf = (node: Object3D | null): string | null => {
+  for (let at = node; at; at = at.parent) {
+    if (typeof at.userData.propId === "string") return at.userData.propId;
+  }
+  return null;
+};
+
+const shootDown = (root: Object3D, x: number, z: number) => {
+  root.updateMatrixWorld(true);
+  return new Raycaster(new Vector3(x, 10, z), new Vector3(0, -1, 0)).intersectObject(root, true);
+};
+
+function twoTrees() {
+  const root = new Group();
+  for (const [id, x] of [["tree-1", 2], ["tree-2", -2]] as const) {
+    const tree = blobTree([x, 0, 0]);
+    tree.userData.propId = id;
+    root.add(tree);
+  }
+  root.add(contactShadow(1, 1, [0, 0, 4]));
+  return mergeByMaterial(root);
+}
+
+// 법선과 반대로 감긴 삼각형 수
+function flippedTriangles(geometry: BufferGeometry): { bad: number; total: number } {
+  const position = geometry.getAttribute("position");
+  const normal = geometry.getAttribute("normal");
+  const index = geometry.getIndex();
+  const at = (k: number) => (index ? index.getX(k) : k);
+  const [a, b, c, n] = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
+  let bad = 0;
+  let total = 0;
+  for (let k = 0; k < (index ? index.count : position.count); k += 3) {
+    a.fromBufferAttribute(position, at(k));
+    b.fromBufferAttribute(position, at(k + 1)).sub(a);
+    c.fromBufferAttribute(position, at(k + 2)).sub(a);
+    const face = b.cross(c);
+    if (face.lengthSq() < 1e-12) continue;
+    n.fromBufferAttribute(normal, at(k))
+      .add(new Vector3().fromBufferAttribute(normal, at(k + 1)))
+      .add(new Vector3().fromBufferAttribute(normal, at(k + 2)));
+    total++;
+    if (face.dot(n) < 0) bad++;
+  }
+  return { bad, total };
+}
+
+describe("mergeByMaterial", () => {
+  it("나무 두 그루는 propId별 묶음으로 나뉘고 묶음 안에서는 재질별 하나", () => {
+    const merged = twoTrees();
+    const holders = merged.children.filter((child) => typeof child.userData.propId === "string");
+    expect(holders.map((holder) => holder.userData.propId).sort()).toEqual(["tree-1", "tree-2"]);
+    for (const holder of holders) {
+      const materials = meshesOf(holder).map((mesh) => mesh.material);
+      expect(new Set(materials).size).toBe(materials.length);
+    }
+  });
+
+  it("위에서 쏜 광선이 tree-1을 맞힘", () => {
+    const hits = shootDown(twoTrees(), 2, 0);
+    expect(hits.length).toBeGreaterThan(0);
+    expect(propIdOf(hits[0].object)).toBe("tree-1");
+  });
+
+  it("원판 그림자만 있는 곳은 아무것도 맞지 않음", () => {
+    expect(shootDown(twoTrees(), 0, 4)).toHaveLength(0);
+  });
+
+  it("거울 변환 뒤에도 감김 방향과 법선이 맞음", () => {
+    const root = new Group();
+    const box = roundedBox("red", [1, 1, 1], [0, 0, 0]);
+    box.scale.set(-1, 1, 1);
+    const arch = archPanel("red", { width: 1, height: 1.5, depth: 0.2 }, [3, 0, 0]);
+    arch.scale.set(-1, 1, 1);
+    root.add(box, arch);
+    const [mesh] = meshesOf(mergeByMaterial(root));
+    const { bad, total } = flippedTriangles(mesh.geometry);
+    expect(total).toBeGreaterThan(0);
+    expect(bad).toBe(0);
+  });
+
+  it("그림자 드리움이 다르면 따로 남음", () => {
+    const root = new Group();
+    root.add(ball("leaf", 0.5, [0, 0.5, 0], { castShadow: false }), ball("leaf", 0.5, [2, 0.5, 0]));
+    const meshes = meshesOf(mergeByMaterial(root));
+    expect(meshes.map((mesh) => mesh.castShadow).sort()).toEqual([false, true]);
+  });
+
+  it("루트 변환과 합치지 못하는 객체의 월드 위치를 지킴", () => {
+    const root = new Group();
+    root.position.set(5, 0, 0);
+    root.rotation.y = 1;
+    const prop = new Group();
+    prop.userData.propId = "p";
+    prop.position.set(1, 0, 0);
+    prop.scale.setScalar(2);
+    root.add(prop);
+    const gold = ball("gold", 0.3, [0, 1, 0]);
+    const instanced = new InstancedMesh(new BoxGeometry(), toyMaterial("gold"), 2);
+    instanced.position.set(0, 2, 0);
+    prop.add(gold, instanced);
+    root.updateMatrixWorld(true);
+    const goldBefore = gold.getWorldPosition(new Vector3());
+    const instancedBefore = instanced.getWorldPosition(new Vector3());
+
+    const merged = mergeByMaterial(root);
+    merged.updateMatrixWorld(true);
+    const goldAfter = meshesOf(merged).find((mesh) => !(mesh instanceof InstancedMesh))!;
+    goldAfter.geometry.computeBoundingBox();
+    const center = goldAfter.localToWorld(goldAfter.geometry.boundingBox!.getCenter(new Vector3()));
+    expect(center.distanceTo(goldBefore)).toBeLessThan(1e-6);
+    expect(instanced.getWorldPosition(new Vector3()).distanceTo(instancedBefore)).toBeLessThan(1e-6);
+    expect(propIdOf(instanced)).toBe("p");
+  });
+
+  it("숨긴 메시는 합치지 않고 숨긴 채로 둠", () => {
+    const root = new Group();
+    const hidden = ball("pink", 0.3, [2, 0, 0]);
+    hidden.visible = false;
+    root.add(ball("pink", 0.3, [0, 0, 0]), hidden);
+    const meshes = meshesOf(mergeByMaterial(root));
+    expect(meshes).toHaveLength(2);
+    expect(meshes.filter((mesh) => mesh.visible)).toHaveLength(1);
+    expect(hidden.visible).toBe(false);
+  });
+});
