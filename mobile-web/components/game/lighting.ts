@@ -18,6 +18,8 @@ type Mood = {
   environment: number;
   fill: number;
   sun: number;
+  // 밝은 바닥에서 되비쳐 천장처럼 아래를 향한 면을 밝히는 빛
+  bounce: number;
   // 장소 가운데에서 빛이 오는 쪽. 높이 약 60~70도라 그림자가 물건 가까이 짧게 고임
   from: [number, number, number];
   // 그림자를 받는 범위의 반폭. 장소 바닥과 건물 높이를 덮어야 함
@@ -25,8 +27,8 @@ type Mood = {
 };
 
 const MOODS: Record<LightMood, Mood> = {
-  OUTDOOR: { environment: 0.55, fill: 0.55, sun: 2.1, from: [-7, 22, 9], reach: 17 },
-  INDOOR: { environment: 0.65, fill: 0.6, sun: 1.6, from: [6, 20, 4], reach: 14 },
+  OUTDOOR: { environment: 0.55, fill: 0.55, sun: 2.1, bounce: 0, from: [-7, 22, 9], reach: 17 },
+  INDOOR: { environment: 0.65, fill: 0.6, sun: 1.6, bounce: 1.6, from: [6, 20, 4], reach: 14 },
 };
 
 const LIGHT_COLOR = 0xffffff;
@@ -61,12 +63,16 @@ export function createLighting(scene: Scene, renderer: WebGLRenderer): Lighting 
   shadow.radius = SHADOW_RADIUS;
   shadow.bias = -0.0004;
   shadow.normalBias = 0.03;
-  scene.add(fill, sun, sun.target);
+  // 빛 개수가 바뀌면 셰이더를 다시 만들므로 바깥에서도 세기 0으로 둠
+  const bounce = new DirectionalLight(LIGHT_COLOR, 0);
+  bounce.position.set(0, -1, 0.4);
+  scene.add(fill, sun, sun.target, bounce);
 
   const setMood = (mood: LightMood) => {
-    const { environment, fill: fillStrength, sun: strength, from, reach } = MOODS[mood];
+    const { environment, fill: fillStrength, sun: strength, bounce: bounceStrength, from, reach } = MOODS[mood];
     scene.environmentIntensity = environment;
     fill.intensity = fillStrength;
+    bounce.intensity = bounceStrength;
     sun.intensity = strength;
     sun.position.set(...from);
     Object.assign(shadow.camera, {
@@ -84,10 +90,11 @@ export function createLighting(scene: Scene, renderer: WebGLRenderer): Lighting 
   return {
     setMood,
     dispose: () => {
-      scene.remove(fill, sun, sun.target);
+      scene.remove(fill, sun, sun.target, bounce);
       if (scene.environment === environmentMap.texture) scene.environment = null;
       environmentMap.dispose();
       sun.dispose();
+      bounce.dispose();
       fill.dispose();
     },
   };

@@ -1,6 +1,9 @@
+import { STANDING_EYE_HEIGHT } from "./bodyScale";
 import { rectOf, type PlaceMap, type PropKind, type Seat, type Vec2 } from "./worldMap";
 
 export { SEATED_EYE_HEIGHT, STANDING_EYE_HEIGHT } from "./bodyScale";
+// 제대 앞에 선 사제의 눈높이를 바라봄
+export const GAZE_HEIGHT = STANDING_EYE_HEIGHT;
 export const FIRST_PERSON_FOV_DEGREES = 72;
 // 가장 좁게 보는 기준 화면 390x844
 export const NARROWEST_ASPECT = 390 / 844;

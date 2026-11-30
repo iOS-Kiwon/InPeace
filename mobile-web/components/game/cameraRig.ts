@@ -1,6 +1,6 @@
 import { Vector3, type PerspectiveCamera } from "three";
 import type { CameraView } from "@/game/experienceFlow";
-import { firstPersonVerticalFov } from "@/game/firstPersonView";
+import { GAZE_HEIGHT, firstPersonVerticalFov } from "@/game/firstPersonView";
 import {
   FOLLOW_BACK,
   FOLLOW_FOV_DEGREES,
@@ -29,7 +29,6 @@ type GoalOf = (subject: CameraSubject, goal: Goal) => void;
 const FOLLOW_SHARPNESS = 5;
 const SWITCH_SECONDS = 1;
 const SWITCH_ARC = 0.8;
-const GAZE_HEIGHT = 1;
 
 // 북쪽이 항상 화면 위. 캐릭터보다 북쪽을 바라봐서 가려는 쪽이 넓게 보임
 const thirdPersonFollow: GoalOf = ({ position, followRange, aspect }, goal) => {

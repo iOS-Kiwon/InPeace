@@ -1,13 +1,16 @@
 import { writeFileSync } from "node:fs";
-import { Color, Raycaster, Vector3, type BufferAttribute, type SkinnedMesh } from "three";
-import { describe, expect, it } from "vitest";
-import { CONGREGATION_LOOKS, PLAYER_LOOK, PRIEST_LOOK, READER_LOOK, type Look } from "@/game/art/looks";
+import { Color, DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3, type BufferAttribute, type SkinnedMesh } from "three";
+import { describe, expect, it, vi } from "vitest";
+import { CONGREGATION_LOOKS, PLAYER_LOOK, PRIEST_LOOK, READER_LOOK, lookOf, type Look } from "@/game/art/looks";
 import { TOY_COLORS, type ToyColor } from "@/game/art/toyPalette";
 import { TOUCH_SPOTS } from "@/game/bodyScale";
-import { gestureCameraOf, pewStandSpot } from "@/game/massStaging";
+import { TOY_BODY } from "@/game/art/toyBody";
+import { startMass, stepMass } from "@/game/massDirector";
+import { actorPoses, gestureCameraOf, pewStandSpot } from "@/game/massStaging";
 import { WORLD } from "@/game/worldMap";
 import { GESTURE_KEYFRAMES, type BodySpot, type GestureKind } from "@/game/massScript";
 import { createCharacterView, type CharacterView } from "./characterView";
+import { createPlaceView } from "./placeView";
 import { BONE_NAMES } from "./toyCharacter";
 
 // 손이 짚은 곳을 그린 몸에서 직접 확인함. 짚는 곳 좌표 계산(bodyScale)을 쓰지 않고
@@ -268,36 +271,137 @@ describe("전례 동작: 그린 몸에서 손이 짚은 곳", () => {
 });
 
 describe("시연 카메라에서 짚는 손이 보임", () => {
-  it("모든 사용자 자리 x 모든 짚는 단계에서 카메라 눈에서 손으로 쏜 광선이 처음 맞는 것이 손", () => {
+  it("모든 사용자 자리 x 모든 짚는 단계에서 카메라 눈에서 손으로 쏜 광선이 처음 맞는 것이 내 손. 신자석·벽과 다른 신자까지 넣어 봄", () => {
     const church = WORLD.CHURCH;
+    const place = createPlaceView(church);
     const hidden: string[] = [];
     const ray = new Raycaster();
-    for (const seat of church.seats.filter((each) => each.occupant === "PLAYER")) {
-      const camera = gestureCameraOf(seat);
-      const eye = new Vector3(camera.eye.x, camera.eye.y, camera.eye.z);
-      const stand = pewStandSpot(seat);
-      const view = createCharacterView(PLAYER_LOOK);
-      const mesh = meshOf(view);
-      view.snapPose(stand, seat.facing);
-      for (const kind of Object.keys(GESTURE_KEYFRAMES) as GestureKind[]) {
-        for (let i = 0; i < FPS; i++) {
-          view.setPose(stand, seat.facing, "IDLE", 0, { kind, seconds: -1 });
+    const seats = church.seats.filter((each) => each.occupant === "PLAYER");
+    for (const kind of Object.keys(GESTURE_KEYFRAMES) as GestureKind[]) {
+      let state = startMass();
+      while (state.gesture?.kind !== kind) state = stepMass(state, 1 / 30).state;
+      const crowd = actorPoses(church, state).map((pose) => {
+        const view = createCharacterView(lookOf(pose.role, pose.id));
+        view.snapPose(pose.position, pose.facing);
+        return { pose, view };
+      });
+      const players = seats.map((seat) => {
+        const view = createCharacterView(PLAYER_LOOK);
+        view.snapPose(pewStandSpot(seat), seat.facing);
+        return { seat, view, mesh: meshOf(view) };
+      });
+      const pose = (seconds: number) => {
+        for (const { pose: each, view } of crowd) {
+          view.setPose(each.position, each.facing, each.walking ? "WALK" : "IDLE", each.sit, each.walking ? null : { kind, seconds });
           view.animate(1 / FPS);
         }
-        const frames = GESTURE_KEYFRAMES[kind];
-        frames.forEach((frame, f) => {
-          if (!touch.has(frame.spot)) return;
-          view.setPose(stand, seat.facing, "IDLE", 0, { kind, seconds: hold(frames, f) });
+        for (const { seat, view } of players) {
+          view.setPose(pewStandSpot(seat), seat.facing, "IDLE", 0, { kind, seconds });
           view.animate(1 / FPS);
+        }
+      };
+      for (let i = 0; i < FPS; i++) pose(-1);
+      const frames = GESTURE_KEYFRAMES[kind];
+      frames.forEach((frame, f) => {
+        if (!touch.has(frame.spot)) return;
+        pose(hold(frames, f));
+        for (const { seat, view, mesh } of players) {
+          const others = [place.group, ...crowd.map((each) => each.view.group)];
           view.group.updateMatrixWorld(true);
+          for (const group of others) group.updateMatrixWorld(true);
+          const camera = gestureCameraOf(seat);
+          const eye = new Vector3(camera.eye.x, camera.eye.y, camera.eye.z);
           const hand = view.group.getObjectByName("handR")!.getWorldPosition(new Vector3());
           ray.set(eye, hand.clone().sub(eye).normalize());
-          const first = ray.intersectObject(mesh, false)[0];
-          if (!first || boneOf(mesh, first.face!.a) !== HAND_BONE) hidden.push(`${seat.id} ${kind} ${frame.spot}`);
-        });
-      }
-      view.dispose();
+          ray.far = eye.distanceTo(hand) + 0.2;
+          const first = ray.intersectObjects([mesh, ...others], true)[0];
+          if (!first || first.object !== mesh || boneOf(mesh, first.face!.a) !== HAND_BONE) {
+            hidden.push(`${seat.id} ${kind} ${frame.spot} ${first?.object.name ?? ""}`);
+          }
+        }
+      });
+      for (const { view } of [...crowd, ...players]) view.dispose();
     }
+    place.dispose();
     expect(hidden).toEqual([]);
+  });
+});
+
+describe("어깨를 으쓱해도 옷이 몸통을 따라감", () => {
+  // 바인드 자세에서 몸통 타원체 위에 있는 정점이 셔츠 몸통. 장백의·영대·조끼는 그 밖에 떠 있음
+  const { torso } = TOY_BODY;
+  const onTorso = (mesh: SkinnedMesh, vertex: number) => {
+    const position = mesh.geometry.getAttribute("position");
+    const v = (k: number) => (position.getComponent(vertex, k) - torso.center[k]) / torso.radius[k];
+    return boneOf(mesh, vertex) === TORSO_BONE && Math.abs(Math.hypot(v(0), v(1), v(2)) - 1) < 0.01;
+  };
+  // 오른쪽 어깨 둘레를 사방에서 쏜 광선이 처음 맞는 곳. 셔츠 몸통이면 "shirt", 옷이면 "cloth"
+  // 광선마다 정점을 새로 굽히면 느리므로 지금 자세를 굳힌 메시에 쏨
+  function posed(mesh: SkinnedMesh): Mesh {
+    const geometry = mesh.geometry.clone();
+    const position = geometry.getAttribute("position");
+    const point = new Vector3();
+    for (let k = 0; k < position.count; k++) {
+      mesh.getVertexPosition(k, point).applyMatrix4(mesh.matrixWorld);
+      position.setXYZ(k, point.x, point.y, point.z);
+    }
+    geometry.computeBoundingSphere();
+    return new Mesh(geometry, new MeshBasicMaterial({ side: DoubleSide }));
+  }
+
+  function around(view: CharacterView, mesh: SkinnedMesh): string[] {
+    view.group.updateMatrixWorld(true);
+    const target = posed(mesh);
+    const ray = new Raycaster();
+    const center = new Vector3(-0.15, 0.6, 0);
+    const out: string[] = [];
+    for (let a = -60; a <= 240; a += 15) {
+      for (let e = -40; e <= 80; e += 15) {
+        const az = (a * Math.PI) / 180;
+        const el = (e * Math.PI) / 180;
+        const direction = new Vector3(-Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
+        ray.set(center.clone().addScaledVector(direction, 0.6), direction.negate());
+        const hit = ray.intersectObject(target, false)[0];
+        if (!hit || boneOf(mesh, hit.face!.a) !== TORSO_BONE) out.push("other");
+        else if (onTorso(mesh, hit.face!.a)) out.push("shirt");
+        else out.push("cloth");
+      }
+    }
+    target.geometry.dispose();
+    return out;
+  }
+
+  it("사제·독서자 x 앉음·섬 x 모든 동작 단계에서 쉬는 자세의 옷 자리에 셔츠 몸통이 보이지 않음", { timeout: 60000 }, () => {
+    const pierced: string[] = [];
+    for (const [role, look] of [["priest", PRIEST_LOOK], ["reader", READER_LOOK]] as const) {
+      for (const sit of [0, 1]) {
+        // 숨쉬기 위상을 0에 두고 시간을 흘리지 않아, 숨쉬기를 멈추는 동작 중 자세와 같은 숨에서 비교함
+        const random = vi.spyOn(Math, "random").mockReturnValue(0);
+        const view = createCharacterView(look);
+        random.mockRestore();
+        const mesh = meshOf(view);
+        const facing = { x: 0, z: 1 };
+        view.snapPose({ x: 0, z: 0 }, facing);
+        view.setPose({ x: 0, z: 0 }, facing, "IDLE", sit, null);
+        view.animate(0);
+        const rest = around(view, mesh);
+        expect(rest.filter((each) => each === "cloth").length, role).toBeGreaterThanOrEqual(8);
+        for (const kind of Object.keys(GESTURE_KEYFRAMES) as GestureKind[]) {
+          for (let i = 0; i < FPS; i++) {
+            view.setPose({ x: 0, z: 0 }, facing, "IDLE", sit, { kind, seconds: -1 });
+            view.animate(1 / FPS);
+          }
+          for (const frame of GESTURE_KEYFRAMES[kind]) {
+            view.setPose({ x: 0, z: 0 }, facing, "IDLE", sit, { kind, seconds: frame.at });
+            view.animate(1 / FPS);
+            const now = around(view, mesh);
+            const count = now.filter((each, i) => rest[i] === "cloth" && each === "shirt").length;
+            if (count > 0) pierced.push(`${role} sit=${sit} ${kind} ${frame.spot} ${count}`);
+          }
+        }
+        view.dispose();
+      }
+    }
+    expect(pierced.join("\n")).toBe("");
   });
 });

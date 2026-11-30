@@ -11,8 +11,8 @@ export type ArtRole = "PROP" | "DECOR" | "GROUND" | "OUTSIDE";
 export type ToyShape =
   // tilt는 x축 둘레 회전
   | { shape: "BOX"; size: Vec3; radius?: number; tilt?: number }
-  // position은 아래 가운데, 앞면은 +z
-  | { shape: "ARCH"; size: Vec3 }
+  // position은 아래 가운데, 앞면은 yaw가 0일 때 +z. yaw는 y축 둘레 회전
+  | { shape: "ARCH"; size: Vec3; yaw?: number }
   | { shape: "BALL"; radius: number; scale?: Vec3; segments?: [number, number] }
   | { shape: "CYLINDER"; radius: number; height: number; top?: number; axis?: "X" | "Y" | "Z"; segments?: number }
   // spin은 y축 둘레 회전이고 scale보다 먼저 적용
@@ -27,6 +27,8 @@ export type ToyPiece = ToyShape & {
   position: Vec3;
   finish?: "MATTE" | "GLOSS";
   shadow: boolean;
+  // false면 탭 광선이 지나감. 천장처럼 그 아래 바닥을 노린 탭을 가로채면 안 되는 조각
+  pickable?: false;
 };
 
 export const CONE_SEGMENTS = 16;
@@ -47,7 +49,11 @@ export function pieceBox(piece: ToyPiece): Box {
     }
     case "ARCH": {
       const [w, h, d] = piece.size;
-      return { min: [x - w / 2, y, z - d / 2], max: [x + w / 2, y + h, z + d / 2] };
+      const cos = Math.abs(Math.cos(piece.yaw ?? 0));
+      const sin = Math.abs(Math.sin(piece.yaw ?? 0));
+      const halfX = (w * cos + d * sin) / 2;
+      const halfZ = (w * sin + d * cos) / 2;
+      return { min: [x - halfX, y, z - halfZ], max: [x + halfX, y + h, z + halfZ] };
     }
     case "BALL": {
       const [sx, sy, sz] = piece.scale ?? [1, 1, 1];
@@ -77,9 +83,9 @@ export function pieceBox(piece: ToyPiece): Box {
   }
 }
 
-type PieceOptions = { group?: string | null; role?: ArtRole; shadow?: boolean; finish?: "MATTE" | "GLOSS" };
+type PieceOptions = { group?: string | null; role?: ArtRole; shadow?: boolean; finish?: "MATTE" | "GLOSS"; pickable?: false };
 
-function maker(defaults: Required<Pick<PieceOptions, "group" | "role" | "shadow">>) {
+export function maker(defaults: Required<Pick<PieceOptions, "group" | "role" | "shadow">>) {
   const piece = (shape: ToyShape, color: ToyColor, position: Vec3, options: PieceOptions = {}): ToyPiece => ({
     ...shape,
     group: options.group === undefined ? defaults.group : options.group,
@@ -88,12 +94,13 @@ function maker(defaults: Required<Pick<PieceOptions, "group" | "role" | "shadow"
     color,
     position,
     ...(options.finish ? { finish: options.finish } : {}),
+    ...(options.pickable === false ? { pickable: false as const } : {}),
   });
   return {
     box: (color: ToyColor, size: Vec3, position: Vec3, radius?: number, options?: PieceOptions) =>
       piece({ shape: "BOX", size, ...(radius === undefined ? {} : { radius }) }, color, position, options),
-    arch: (color: ToyColor, size: Vec3, position: Vec3, options?: PieceOptions) =>
-      piece({ shape: "ARCH", size }, color, position, options),
+    arch: (color: ToyColor, size: Vec3, position: Vec3, options?: PieceOptions, yaw?: number) =>
+      piece({ shape: "ARCH", size, ...(yaw ? { yaw } : {}) }, color, position, options),
     ball: (color: ToyColor, radius: number, position: Vec3, scale?: Vec3, options?: PieceOptions) =>
       piece({ shape: "BALL", radius, ...(scale ? { scale } : {}) }, color, position, options),
     piece,
@@ -149,8 +156,8 @@ const DOOR = { width: 2, height: 2.7, depth: 0.36 };
 const DOOR_FRAME = 0.45;
 const ROSE_HEIGHT = 4.15;
 const BELL_HEIGHT = 5.9;
-const STORY_BAND = 2.55;
-const WINDOW_ROWS = [1.45, 3.7];
+export const STORY_BAND = 2.55;
+export const WINDOW_ROWS = [1.45, 3.7];
 const WINDOW_COLUMNS: Array<[number, number, number]> = [
   // [x, 폭, 높이]
   [4.9, 0.8, 1.25],
@@ -159,12 +166,37 @@ const WINDOW_COLUMNS: Array<[number, number, number]> = [
 const LANTERN_X = 3.6;
 const FACADE_BUSHES = [-6.2, -5.1, -2.5, 2.5, 5.1, 6.2];
 
-function archWindow(add: (piece: ToyPiece) => void, part: ReturnType<typeof maker>, x: number, y: number, front: number, width: number, height: number) {
+export type Maker = ReturnType<typeof maker>;
+
+// 벽 앞면에 붙는 아치 창. (x, y, z)는 창 가운데가 닿는 벽 앞면, yaw는 벽 앞면이 향하는 쪽(0이면 +z)
+export function archWindow(part: Maker, [x, y, z]: Vec3, width: number, height: number, yaw = 0): ToyPiece[] {
+  const quarter = Math.abs(Math.sin(yaw)) > 0.5;
+  const out = (amount: number): [number, number] => [x + Math.sin(yaw) * amount, z + Math.cos(yaw) * amount];
+  const across = (size: Vec3): Vec3 => (quarter ? [size[2], size[1], size[0]] : size);
   const bottom = y - height / 2;
-  add(part.arch("wallShade", [width + 0.26, height + 0.2, 0.2], [x, bottom - 0.1, front + 0.04]));
-  add(part.arch("glass", [width, height, 0.24], [x, bottom, front + 0.06], { shadow: false }));
-  add(part.box("white", [0.07, height * 0.85, 0.12], [x, y - 0.02, front + 0.18], 0.03));
-  add(part.box("white", [width * 0.95, 0.07, 0.12], [x, y + height * 0.08, front + 0.18], 0.03));
+  const [fx, fz] = out(0.04);
+  const [gx, gz] = out(0.06);
+  const [mx, mz] = out(0.18);
+  return [
+    part.arch("wallShade", [width + 0.26, height + 0.2, 0.2], [fx, bottom - 0.1, fz], undefined, yaw),
+    part.arch("glass", [width, height, 0.24], [gx, bottom, gz], { shadow: false }, yaw),
+    part.box("white", across([0.07, height * 0.85, 0.12]), [mx, y - 0.02, mz], 0.03),
+    part.box("white", across([width * 0.95, 0.07, 0.12]), [mx, y + height * 0.08, mz], 0.03),
+  ];
+}
+
+// 둥근 장미창. (x, y, z)는 창 가운데가 닿는 벽 앞면(+z를 향함)
+export function roseWindow(part: Maker, [x, y, z]: Vec3, scale = 1): ToyPiece[] {
+  const disc = (color: ToyColor, radius: number, ahead: number) =>
+    part.piece({ shape: "CYLINDER", radius: radius * scale, height: 0.14, axis: "Z", segments: 32 }, color, [x, y, z + ahead], { shadow: false });
+  const pieces = [disc("wallShade", 0.78, 0), disc("purple", 0.64, 0.04)];
+  for (let k = 0; k < 6; k++) {
+    const t = (k / 6) * Math.PI * 2;
+    const color: ToyColor = k % 2 ? "yellow" : "glass";
+    pieces.push(part.ball(color, 0.15 * scale, [x + Math.cos(t) * 0.37 * scale, y + Math.sin(t) * 0.37 * scale, z + 0.1], undefined, { shadow: false }));
+  }
+  pieces.push(part.ball("yellow", 0.18 * scale, [x, y, z + 0.1], undefined, { shadow: false }));
+  return pieces;
 }
 
 function facade(prop: Prop): ToyPiece[] {
@@ -202,7 +234,7 @@ function facade(prop: Prop): ToyPiece[] {
 
   for (const side of [-1, 1]) {
     for (const y of WINDOW_ROWS) {
-      for (const [x, w, h] of WINDOW_COLUMNS) archWindow(add, part, doorX + side * x, y, front, w, h);
+      for (const [x, w, h] of WINDOW_COLUMNS) pieces.push(...archWindow(part, [doorX + side * x, y, front], w, h));
     }
   }
 
@@ -220,16 +252,7 @@ function facade(prop: Prop): ToyPiece[] {
   add(part.box("blueDark", [0.06, DOOR.height - 0.3, 0.06], [doorX, (DOOR.height - 0.3) / 2, doorFace], 0.02, { shadow: false }));
   for (const side of [-1, 1]) add(part.ball("gold", 0.08, [doorX + side * 0.18, 1.1, doorFace - 0.03], undefined, { shadow: false }));
 
-  const disc = (color: ToyColor, radius: number, y: number, z: number) =>
-    part.piece({ shape: "CYLINDER", radius, height: 0.14, axis: "Z", segments: 32 }, color, [doorX, y, z], { shadow: false });
-  add(disc("wallShade", 0.78, ROSE_HEIGHT, towerFront));
-  add(disc("purple", 0.64, ROSE_HEIGHT, towerFront + 0.04));
-  for (let k = 0; k < 6; k++) {
-    const t = (k / 6) * Math.PI * 2;
-    const color: ToyColor = k % 2 ? "yellow" : "glass";
-    add(part.ball(color, 0.15, [doorX + Math.cos(t) * 0.37, ROSE_HEIGHT + Math.sin(t) * 0.37, towerFront + 0.1], undefined, { shadow: false }));
-  }
-  add(part.ball("yellow", 0.18, [doorX, ROSE_HEIGHT, towerFront + 0.1], undefined, { shadow: false }));
+  pieces.push(...roseWindow(part, [doorX, ROSE_HEIGHT, towerFront]));
 
   add(part.arch("opening", [1.1, 1.7, 0.3], [doorX, BELL_HEIGHT, towerFront], { shadow: false }));
   add(part.ball("gold", 0.3, [doorX, BELL_HEIGHT + 0.7, towerFront - 0.1], [1, 1.1, 1]));

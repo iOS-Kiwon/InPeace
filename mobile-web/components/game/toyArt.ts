@@ -1,6 +1,6 @@
 import { Group, type Mesh } from "three";
 import type { ToyPiece } from "@/game/art/courtyardLayout";
-import { archPanel, ball, cone, contactShadow, cylinder, mergeByMaterial, roundedBox } from "./toyKit";
+import { archPanel, ball, cone, contactShadow, cylinder, mergeByMaterial, roundedBox, unpickable } from "./toyKit";
 
 const DEFAULT_RADIUS = 0.08;
 
@@ -11,6 +11,11 @@ function boxSegments(radius: number): number {
 }
 
 function meshOf(piece: ToyPiece): Mesh {
+  const mesh = shapeOf(piece);
+  return piece.pickable === false ? unpickable(mesh) : mesh;
+}
+
+function shapeOf(piece: ToyPiece): Mesh {
   const options = { castShadow: piece.shadow, ...(piece.finish ? { finish: piece.finish } : {}) };
   const { color, position } = piece;
   switch (piece.shape) {
@@ -22,7 +27,9 @@ function meshOf(piece: ToyPiece): Mesh {
     }
     case "ARCH": {
       const [width, height, depth] = piece.size;
-      return archPanel(color, { width, height, depth }, position, options);
+      const mesh = archPanel(color, { width, height, depth }, position, options);
+      mesh.rotation.y = piece.yaw ?? 0;
+      return mesh;
     }
     case "BALL":
       return ball(color, piece.radius, position, {
@@ -56,7 +63,7 @@ function meshOf(piece: ToyPiece): Mesh {
 }
 
 // 조각을 소품(userData.propId) 묶음에 담아 재질별로 합침. 묶음 없는 조각끼리는 장소 전체에서 한 덩어리
-export function buildCourtyardArt(pieces: ToyPiece[]): Group {
+export function buildToyArt(pieces: ToyPiece[]): Group {
   const root = new Group();
   const holders = new Map<string, Group>();
   for (const piece of pieces) {

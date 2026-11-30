@@ -179,6 +179,12 @@ export function cone(
 
 const noRaycast = () => {};
 
+/** 탭 광선이 맞지 않게 함. 합쳐도 유지됨 */
+export function unpickable<T extends Mesh>(mesh: T): T {
+  mesh.raycast = noRaycast;
+  return mesh;
+}
+
 /** 물건이 바닥에 닿는 곳의 옅은 그림자. position의 y는 닿는 면 높이. 탭에 맞지 않음 */
 export function contactShadow(radiusX: number, radiusZ: number, position: Triple, strength = 0.22): Mesh {
   const geometry = new RingGeometry(0, 1, 20, 4);

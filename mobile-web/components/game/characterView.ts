@@ -49,12 +49,12 @@ const SHADOW_STRENGTH = 0.3;
 const { arm, neck } = TOY_BODY;
 const LEFT_SHOULDER_JOINT: Vec3 = [-RIGHT_SHOULDER_JOINT[0], RIGHT_SHOULDER_JOINT[1], RIGHT_SHOULDER_JOINT[2]];
 // 손이 쉬는 자리(오른손. 왼손은 x를 뒤집음). 선 자세는 몸 옆으로 살짝 벌림, 앉은 자세는 무릎 위
-const HAND_HANGING: Vec3 = [-0.27, 0.3, 0.05];
+const HAND_HANGING: Vec3 = [-0.25, 0.22, 0.03];
 const HAND_ON_LAP: Vec3 = [-0.12, 0.48, 0.2];
 // 시연하는 동안 쓰지 않는 왼손은 몸 옆에 붙여 오른팔 동작을 가리지 않게 함
 const LEFT_HAND_DURING_GESTURE: Vec3 = [0.25, 0.28, 0.02];
 // 쉬는 팔은 팔꿈치를 바깥·뒤로 굽힘
-const RESTING_POLE: Vec3 = [-1, 0, -0.6];
+const RESTING_POLE: Vec3 = [-0.7, 0, -1];
 
 const yawOf = (facing: Vec2) => Math.atan2(facing.x, facing.z);
 const smoothstep = (t: number) => {
@@ -91,7 +91,7 @@ const mirrored = (out: Vec3, [x, y, z]: Vec3): Vec3 => {
   return out;
 };
 
-type ArmBones = { upper: Bone; fore: Bone; hand: Bone };
+type ArmBones = { shoulder: Bone; lift: Bone; upper: Bone; fore: Bone; hand: Bone };
 
 // 매 프레임 쓰는 계산 칸. 프레임마다 새 객체를 만들지 않음
 const work = {
@@ -108,9 +108,12 @@ const work = {
   b: new Vector3(),
 };
 
-// 팔 뼈 세 개를 어깨·팔꿈치·손 자리에 놓음. 몸 뼈 기준
-function placeArm(bones: ArmBones, shoulder: Vec3, pose: ArmPose): void {
+// 팔 뼈 세 개를 어깨·팔꿈치·손 자리에 놓고, 어깨 둘레 몸통을 쉬는 어깨(rest)에서 옮긴 만큼 끌고 감. 몸 뼈 기준
+// lift는 앞뒤로는 옮기지 않는 몫
+function placeArm(bones: ArmBones, rest: Vec3, shoulder: Vec3, pose: ArmPose): void {
   const { a, b } = work;
+  bones.shoulder.position.set(shoulder[0] - rest[0], shoulder[1] - rest[1], shoulder[2] - rest[2]);
+  bones.lift.position.set(shoulder[0] - rest[0], shoulder[1] - rest[1], 0);
   bones.upper.position.set(...shoulder);
   bones.upper.quaternion.setFromUnitVectors(LIMB_AXIS, a.set(...pose.elbow).sub(b.set(...shoulder)).normalize());
   bones.fore.position.set(...pose.elbow);
@@ -124,8 +127,8 @@ export function createCharacterView(look: Look): CharacterView {
   const toy = createToyCharacter(look);
   group.add(toy.root);
   const bone = (name: BoneName) => toy.bones[name];
-  const right: ArmBones = { upper: bone("upperArmR"), fore: bone("foreArmR"), hand: bone("handR") };
-  const left: ArmBones = { upper: bone("upperArmL"), fore: bone("foreArmL"), hand: bone("handL") };
+  const right: ArmBones = { shoulder: bone("shoulderR"), lift: bone("shoulderLiftR"), upper: bone("upperArmR"), fore: bone("foreArmR"), hand: bone("handR") };
+  const left: ArmBones = { shoulder: bone("shoulderL"), lift: bone("shoulderLiftL"), upper: bone("upperArmL"), fore: bone("foreArmL"), hand: bone("handL") };
   const legs = [
     { thigh: bone("thighL"), shin: bone("shinL"), phase: 0 },
     { thigh: bone("thighR"), shin: bone("shinR"), phase: Math.PI },
@@ -191,7 +194,7 @@ export function createCharacterView(look: Look): CharacterView {
     mix(target, target, LEFT_HAND_DURING_GESTURE, gestureWeight * (1 - sitAmount));
     mirrored(pole, RESTING_POLE);
     solveArm(LEFT_SHOULDER_JOINT, target, pole, arm.upper, undefined, work.arm);
-    placeArm(left, LEFT_SHOULDER_JOINT, work.arm);
+    placeArm(left, LEFT_SHOULDER_JOINT, LEFT_SHOULDER_JOINT, work.arm);
 
     // 오른팔. 시연 중에는 어깨를 으쓱하고 짚는 곳을 따라감
     idle[2] -= armSwing;
@@ -208,7 +211,7 @@ export function createCharacterView(look: Look): CharacterView {
       copy(pole, RESTING_POLE);
     }
     solveArm(shoulder, target, pole, arm.upper, undefined, work.arm);
-    placeArm(right, shoulder, work.arm);
+    placeArm(right, RIGHT_SHOULDER_JOINT, shoulder, work.arm);
 
     reachShown = gestureWeight > 0;
     if (reachShown) {

@@ -34,6 +34,10 @@ export const BONE_NAMES = [
   "shinR",
   "thighL",
   "shinL",
+  "shoulderR",
+  "shoulderL",
+  "shoulderLiftR",
+  "shoulderLiftL",
 ] as const;
 export type BoneName = (typeof BONE_NAMES)[number];
 
@@ -48,7 +52,11 @@ export type ToyCharacter = {
   dispose: () => void;
 };
 
-type Piece = { mesh: Mesh; bone: BoneName };
+type Piece = { mesh: Mesh; bone: BoneName; pull?: boolean };
+
+// 어깨를 들 때 쉬는 어깨 둘레의 몸통과 덧입은 옷을 함께 끌어 팔이 몸통에서 떨어져 보이지 않게 함
+// 앞으로 옮기는 몫은 앞면으로 갈수록 줄여 몸통을 짚는 자리를 지키고, 줄이는 폭은 넓게 잡아 끌린 면이 앞면을 넘어 접히지 않게 함
+const SHOULDER_PULL = { radius: 0.13, frontFrom: -0.06, frontTo: 0.14 };
 
 const { head, neck, torso, hips, leg, shoe, arm, hand, face } = TOY_BODY;
 // 체형별 엉덩이·다리·팔 굵기 배율. 짚는 곳이 있는 몸통과 머리는 바꾸지 않음
@@ -123,7 +131,7 @@ function piecesOf(look: Look): Piece[] {
   const sleeve = look.shirt;
   const forearm: ToyColor = look.vestment ? look.shirt : "skin";
   const pieces: Piece[] = [
-    { mesh: ellipsoid(look.shirt, torso.center, torso.radius, SEGMENTS.body), bone: "torso" },
+    { mesh: ellipsoid(look.shirt, torso.center, torso.radius, SEGMENTS.body), bone: "torso", pull: true },
     {
       mesh: ellipsoid(
         look.pants,
@@ -194,12 +202,28 @@ function piecesOf(look: Look): Piece[] {
     );
   }
 
-  if (look.vestment) pieces.push(...vestmentPieces(look.vestment));
+  if (look.vestment) pieces.push(...vestmentPieces(look.vestment).map((piece): Piece => ({ ...piece, pull: true })));
   return pieces;
 }
 
+const smooth = (t: number) => {
+  const c = Math.min(1, Math.max(0, t));
+  return c * c * (3 - 2 * c);
+};
+
+// 쉬는 어깨 둘레 정도(near)와 그중 앞으로까지 옮기는 몫(forward)
+// 옷 정점은 바로 아래 몸통 겉면 점으로 재야 셔츠와 같은 만큼 움직여 몇 mm 틈을 셔츠가 뚫지 않음
+function shoulderPull(px: number, py: number, pz: number, side: number): { near: number; forward: number } {
+  const [cx, cy, cz] = torso.center;
+  const scale = Math.hypot((px - cx) / torso.radius[0], (py - cy) / torso.radius[1], (pz - cz) / torso.radius[2]) || 1;
+  const [x, y, z] = [cx + (px - cx) / scale, cy + (py - cy) / scale, cz + (pz - cz) / scale];
+  const [jx, jy, jz] = mirror(arm.shoulder, side);
+  const near = smooth(1 - Math.hypot(x - jx, y - jy, z - jz) / SHOULDER_PULL.radius);
+  return { near, forward: 1 - smooth((z - SHOULDER_PULL.frontFrom) / (SHOULDER_PULL.frontTo - SHOULDER_PULL.frontFrom)) };
+}
+
 // 조각마다 자리를 굳히고 색과 뼈 번호를 정점에 담음. 조각 geometry는 결과에 옮겨 담은 뒤 해제
-function bakePiece({ mesh, bone }: Piece): BufferGeometry {
+function bakePiece({ mesh, bone, pull }: Piece): BufferGeometry {
   mesh.updateMatrix();
   const geometry = (mesh.geometry as BufferGeometry).clone();
   (mesh.geometry as BufferGeometry).dispose();
@@ -213,10 +237,19 @@ function bakePiece({ mesh, bone }: Piece): BufferGeometry {
   const indices = new Uint16Array(count * 4);
   const weights = new Float32Array(count * 4);
   const boneIndex = BONE_NAMES.indexOf(bone);
+  const position = geometry.getAttribute("position");
   for (let k = 0; k < count; k++) {
     colors.set([r, g, b], k * 3);
     indices[k * 4] = boneIndex;
     weights[k * 4] = 1;
+    if (!pull) continue;
+    // 두 어깨 둘레는 겹치지 않으므로 가까운 쪽 하나만 섞음
+    const x = position.getX(k);
+    const [suffix, side] = x >= 0 ? (["L", 1] as const) : (["R", -1] as const);
+    const { near, forward } = shoulderPull(x, position.getY(k), position.getZ(k), side);
+    if (near === 0) continue;
+    indices.set([boneIndex, BONE_NAMES.indexOf(`shoulder${suffix}`), BONE_NAMES.indexOf(`shoulderLift${suffix}`)], k * 4);
+    weights.set([1 - near, near * forward, near * (1 - forward)], k * 4);
   }
   geometry.setAttribute("color", new BufferAttribute(colors, 3));
   geometry.setAttribute("skinIndex", new Uint16BufferAttribute(indices, 4));
@@ -242,6 +275,8 @@ function restBones(): Record<BoneName, Bone> {
   for (const [side, suffix] of [[1, "L"], [-1, "R"]] as const) {
     const shoulder = mirror(arm.shoulder, side);
     place(`upperArm${suffix}`, shoulder);
+    place(`shoulder${suffix}`, [0, 0, 0]);
+    place(`shoulderLift${suffix}`, [0, 0, 0]);
     place(`foreArm${suffix}`, [shoulder[0], shoulder[1] - arm.upper, shoulder[2]]);
     place(`hand${suffix}`, [shoulder[0], shoulder[1] - arm.upper - arm.fore - hand.offset, shoulder[2]]);
     const hip = mirror(leg.hip, side);

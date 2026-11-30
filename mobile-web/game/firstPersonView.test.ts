@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { crucifixTop } from "./art/churchLayout";
 import {
   FIRST_PERSON_FOV_DEGREES,
+  GAZE_HEIGHT,
+  SEATED_EYE_HEIGHT,
+  STANDING_EYE_HEIGHT,
   NARROWEST_ASPECT,
   firstPersonVerticalFov,
   firstPersonGaze,
@@ -73,6 +77,28 @@ describe("1인칭 구도", () => {
       const horizontal = 2 * Math.atan(Math.tan(vertical / 2) * aspect);
       expect(horizontal, `${w}x${h}`).toBeGreaterThanOrEqual(halfView * 2 - 1e-9);
       expect(firstPersonVerticalFov(aspect)).toBeGreaterThanOrEqual(FIRST_PERSON_FOV_DEGREES);
+    }
+  });
+
+  it("앉아도 서도, 화면 비율이 달라도 제대 아래 끝과 십자고상 꼭대기가 위아래 화각 안", () => {
+    const altar = church.props.find((prop) => prop.kind === "ALTAR")!;
+    const cross = church.props.find((prop) => prop.kind === "CROSS")!;
+    const points = [
+      { x: altar.center.x, y: 0, z: rectOf(altar).maxZ },
+      { x: cross.center.x, y: crucifixTop(cross), z: cross.center.z },
+    ];
+    for (const seat of playerSeats) {
+      const gaze = firstPersonGaze(church, seat);
+      for (const eye of [SEATED_EYE_HEIGHT, STANDING_EYE_HEIGHT]) {
+        const pitch = Math.atan2(GAZE_HEIGHT - eye, Math.hypot(gaze.x - seat.position.x, gaze.z - seat.position.z));
+        for (const [w, h] of [[390, 844], [360, 640], [430, 932]]) {
+          const half = (firstPersonVerticalFov(w / h) * Math.PI) / 360;
+          for (const point of points) {
+            const angle = Math.atan2(point.y - eye, Math.hypot(point.x - seat.position.x, point.z - seat.position.z));
+            expect(Math.abs(angle - pitch), `${seat.id} ${w}x${h}`).toBeLessThan(half - MARGIN * 2);
+          }
+        }
+      }
     }
   });
 });

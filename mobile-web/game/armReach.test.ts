@@ -31,8 +31,16 @@ function sinksInto(point: Vec3, r: number, { center, radius }: Ellipsoid, graze:
 }
 
 const GRAZE = 0.01;
-// 위팔 시작 부분은 원래 어깨 속에 묻혀 있음
-const SHOULDER_BURIED = 0.07;
+// 위팔 시작 부분은 몸통 속 어깨 관절에서 나오므로 몸통을 빠져나올 때까지는 묻혀 있음. 그 길이의 상한
+const SHOULDER_BURIED_MAX = 0.12;
+
+// 어깨에서 팔꿈치 쪽으로 위팔 겉면이 몸통을 빠져나오는 비율
+function buriedUntil(shoulder: Vec3, elbow: Vec3, radius: number): number {
+  for (let t = 0; t <= 1; t += 0.005) {
+    if (!sinksInto(along(shoulder, elbow, t), radius, TOY_BODY.torso, GRAZE)) return t;
+  }
+  return 1;
+}
 const BODIES: Array<[string, Ellipsoid]> = [
   ["head", TOY_BODY.head],
   ["torso", TOY_BODY.torso],
@@ -115,9 +123,11 @@ describe("팔 뻗기", () => {
     for (const [label, target] of passes) {
       const { elbow, hand } = solveArm(RAISED_RIGHT_SHOULDER, target, elbowPole(target));
       const wrist = along(elbow, hand, fore / FOREARM_REACH);
+      const buried = buriedUntil(RAISED_RIGHT_SHOULDER, elbow, upperRadius);
+      expect(buried * UPPER_ARM, `${label} 위팔이 몸통 속에 묻힌 길이`).toBeLessThan(SHOULDER_BURIED_MAX);
       const samples: Array<[Vec3, number, string]> = [
         ...Array.from({ length: 12 }, (_, i): [Vec3, number, string] => [
-          along(RAISED_RIGHT_SHOULDER, elbow, SHOULDER_BURIED / UPPER_ARM + (i / 11) * (1 - SHOULDER_BURIED / UPPER_ARM)),
+          along(RAISED_RIGHT_SHOULDER, elbow, buried + (i / 11) * (1 - buried)),
           upperRadius,
           "upper",
         ]),
