@@ -243,13 +243,24 @@ export function gestureMotionOf(state: MassState | null): GestureMotion | null {
   return { kind: state.gesture.kind, seconds: state.gesture.elapsed - GESTURE_LEAD_SECONDS };
 }
 
-// 시연 카메라는 통로 쪽 비스듬히 앞에서 내 캐릭터를 돌아봄. 앞줄 등받이와 신자 머리가 사이에 끼지 않는 자리
-export function gestureCameraOf(map: PlaceMap, seat: Seat): GestureCamera {
+export const GESTURE_FOV_DEGREES = 50;
+// 오른팔 팔꿈치가 몸 오른쪽으로 나오므로 카메라가 몸 가운데보다 조금 오른쪽을 봄
+const GESTURE_AIM_RIGHT = 0.1;
+const GESTURE_DISTANCE = 2.2;
+const GESTURE_LEFT = 0.6;
+
+// 시연 카메라는 내 캐릭터 앞에서 조금 왼쪽에 섬. 오른손이 몸을 가로질러 짚으므로 오른쪽에서 보면 팔이 손을 가림
+// 사용자 자리 앞 칸은 줄마다 비어 있어 신자 머리가 끼지 않음
+export function gestureCameraOf(seat: Seat): GestureCamera {
   const stand = pewStandSpot(seat);
-  const aisle = propOf(map, "AISLE").center.x;
-  const side = Math.sign(seat.position.x - aisle);
+  const { x: fx, z: fz } = seat.facing;
+  const right = { x: -fz, z: fx };
   return {
-    eye: { x: aisle + side * 0.5, y: STANDING_EYE_HEIGHT, z: stand.z + seat.facing.z * 2.2 },
-    target: { x: stand.x, y: CHARACTER_HEIGHT * 0.55, z: stand.z },
+    eye: {
+      x: stand.x + fx * GESTURE_DISTANCE - right.x * GESTURE_LEFT,
+      y: STANDING_EYE_HEIGHT,
+      z: stand.z + fz * GESTURE_DISTANCE - right.z * GESTURE_LEFT,
+    },
+    target: { x: stand.x + right.x * GESTURE_AIM_RIGHT, y: CHARACTER_HEIGHT * 0.55, z: stand.z + right.z * GESTURE_AIM_RIGHT },
   };
 }

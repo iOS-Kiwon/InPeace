@@ -10,7 +10,7 @@ import {
   followCameraX,
   type FollowRange,
 } from "@/game/followCamera";
-import type { GestureCamera } from "@/game/massStaging";
+import { GESTURE_FOV_DEGREES, type GestureCamera } from "@/game/massStaging";
 import type { Vec2 } from "@/game/worldMap";
 
 export type CameraSubject = {
@@ -51,7 +51,7 @@ const gestureThirdPerson: GoalOf = (subject, goal) => {
   if (!shot) return thirdPersonFollow(subject, goal);
   goal.eye.set(shot.eye.x, shot.eye.y, shot.eye.z);
   goal.lookAt.set(shot.target.x, shot.target.y, shot.target.z);
-  goal.fov = 56;
+  goal.fov = GESTURE_FOV_DEGREES;
 };
 
 const GOAL_OF: Record<CameraView, GoalOf> = {

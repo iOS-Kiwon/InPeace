@@ -10,25 +10,37 @@ import {
   lookOf,
   type Look,
 } from "./looks";
-import { CHARACTER_TINT_CELLS, isCharacter, type TintPart } from "./modelManifest";
+import { HAIR_STYLES } from "./toyBody";
+import { ACCENT_COLORS, BASE_COLORS, BODY_COLORS, DETAIL_COLORS } from "./toyPalette";
 
 const npcSeats = WORLD.CHURCH.seats.filter((seat) => seat.occupant === "NPC");
 const allLooks: Look[] = [PLAYER_LOOK, PRIEST_LOOK, READER_LOOK, ...CONGREGATION_LOOKS];
 const sameLook = (a: Look, b: Look) => JSON.stringify(a) === JSON.stringify(b);
+const hairColors = Object.keys(BODY_COLORS).filter((key) => key.startsWith("hair"));
+const clothColors = [...Object.keys(BASE_COLORS), ...Object.keys(ACCENT_COLORS), ...Object.keys(DETAIL_COLORS)];
 
 describe("사람 모습", () => {
   it("같은 id에는 늘 같은 모습", () => {
     for (const seat of npcSeats) expect(congregationLook(seat.id)).toBe(congregationLook(seat.id));
   });
 
-  it("신자 모습은 정해 둔 목록 안에서만 나옴 (색 조합 수가 늘지 않음)", () => {
+  it("신자 모습은 정해 둔 목록 안에서만 나옴 (조합 수가 늘지 않음)", () => {
     expect(CONGREGATION_LOOKS.length).toBeLessThanOrEqual(16);
     for (let i = 0; i < 500; i++) expect(CONGREGATION_LOOKS).toContain(congregationLook(`any-${i}`));
   });
 
-  it("성당 신자석에 모델이 세 가지 이상 섞임", () => {
-    const models = new Set(npcSeats.map((seat) => congregationLook(seat.id).model));
-    expect(models.size).toBeGreaterThanOrEqual(3);
+  it("성당 신자석에 머리 모양 세 가지와 체형 두 가지가 모두 섞임", () => {
+    const looks = npcSeats.map((seat) => congregationLook(seat.id));
+    expect(new Set(looks.map((look) => look.hair)).size).toBe(HAIR_STYLES.length);
+    expect(new Set(looks.map((look) => look.build)).size).toBe(2);
+  });
+
+  it("목록 안에 같은 모습이 두 번 없음", () => {
+    for (let i = 0; i < CONGREGATION_LOOKS.length; i++) {
+      for (let j = i + 1; j < CONGREGATION_LOOKS.length; j++) {
+        expect(sameLook(CONGREGATION_LOOKS[i], CONGREGATION_LOOKS[j]), `${i} ${j}`).toBe(false);
+      }
+    }
   });
 
   it("신자는 덧옷을 입지 않고 내 캐릭터·사제·독서자와 같은 모습도 아님", () => {
@@ -45,13 +57,11 @@ describe("사람 모습", () => {
     expect(lookOf("CONGREGATION", npcSeats[1].id)).toBe(congregationLook(npcSeats[1].id));
   });
 
-  it("모든 모습은 목록의 캐릭터를 쓰고, 색을 바꾸는 부위는 그 모델에서 바꿀 수 있는 부위", () => {
+  it("머리색은 색표의 머리카락 색, 옷 색은 색표의 바탕·포인트·물건 색", () => {
     for (const look of allLooks) {
-      expect(isCharacter(look.model), look.model).toBe(true);
-      const cells = CHARACTER_TINT_CELLS[look.model] ?? {};
-      for (const part of Object.keys(look.tint ?? {}) as TintPart[]) {
-        expect(cells[part], `${look.model} ${part}`).toBeDefined();
-      }
+      expect(hairColors, JSON.stringify(look)).toContain(look.hairColor);
+      expect(clothColors, JSON.stringify(look)).toContain(look.shirt);
+      expect(clothColors, JSON.stringify(look)).toContain(look.pants);
     }
   });
 });

@@ -1,116 +1,102 @@
-import { CHARACTER_HEAD } from "./art/modelManifest";
+import { HAIR, HAIR_STYLES, TOY_BODY, type Ellipsoid, type Triple } from "./art/toyBody";
 import type { BodySpot } from "./massScript";
 
-type Vec3 = [number, number, number];
+type Vec3 = Triple;
 
-// Kenney Mini Characters 원본 치수(Kenney 단위). 키와 머리 아래는 male-a 기준
-const KENNEY_HEIGHT = 0.671;
-const KENNEY_HEAD_BOTTOM = 0.343;
-const KENNEY_HIP = 0.176;
-const KENNEY_EYE = 0.49;
-const KENNEY_RIGHT_SHOULDER: Vec3 = [-0.0999, 0.28775, -0.01725];
-// sit 동작은 바닥에 앉는 자세라 몸 전체를 이만큼 내림
-const KENNEY_SIT_DROP = 0.15;
+const { head, hips, torso, arm, hand, face } = TOY_BODY;
 
 export const CHARACTER_HEIGHT = 1.2;
-export const CHARACTER_SCALE = CHARACTER_HEIGHT / KENNEY_HEIGHT;
-export const HEAD_HEIGHT = (KENNEY_HEIGHT - KENNEY_HEAD_BOTTOM) * CHARACTER_SCALE;
-// 쓰는 캐릭터 중 가장 넓은 머리와 가장 높은 머리카락 꼭대기
+// 머리카락 꼭대기. 올림머리도 이보다 낮음
+export const HEAD_TOP = Math.max(
+  ...HAIR_STYLES.map((style) => {
+    const bun = HAIR.styles[style].bun;
+    return Math.max(head.center[1] + head.radius[1] + HAIR.thickness, bun ? bun.at[1] + bun.radius : 0);
+  }),
+);
+export const HEAD_HEIGHT = HEAD_TOP - (head.center[1] - head.radius[1]);
+// 머리 모양 중 가장 넓은 것
 export const HEAD_WIDTH =
-  Math.max(...Object.values(CHARACTER_HEAD).map((head) => head.halfWidth)) * 2 * CHARACTER_SCALE;
-export const HEAD_TOP = Math.max(...Object.values(CHARACTER_HEAD).map((head) => head.top)) * CHARACTER_SCALE;
+  2 * (head.radius[0] + HAIR.thickness + Math.max(...HAIR_STYLES.map((style) => HAIR.styles[style].puff)));
 export const BODY_RADIUS = 0.35;
 
-const HIP_HEIGHT = KENNEY_HIP * CHARACTER_SCALE;
 export const SEAT_SURFACE_HEIGHT = 0.15;
-// 앉으면 몸통 아래(엉덩이)가 선 자세의 높이에서 앉는 면 높이로 옮겨감
-export const SIT_SHIFT = SEAT_SURFACE_HEIGHT - HIP_HEIGHT;
-// sit 동작을 다 섞었을 때 몸을 다시 들어 올리는 높이
-export const SIT_LIFT = SIT_SHIFT + KENNEY_SIT_DROP * CHARACTER_SCALE;
+// 앉으면 엉덩이 아래가 앉는 면에 닿도록 몸 전체가 내려감
+export const SIT_SHIFT = SEAT_SURFACE_HEIGHT - (hips.center[1] - hips.radius[1]);
 
-export const STANDING_EYE_HEIGHT = KENNEY_EYE * CHARACTER_SCALE;
+export const STANDING_EYE_HEIGHT = face.eye.y;
 export const SEATED_EYE_HEIGHT = STANDING_EYE_HEIGHT + SIT_SHIFT;
 
-// sit은 0(섬)에서 1(다 앉음)까지. 얼굴 꼭대기 기준
+// sit은 0(섬)에서 1(다 앉음)까지. 머리카락 꼭대기 기준
 export function seatedHeadTop(sit: number): number {
-  return CHARACTER_HEIGHT + SIT_SHIFT * sit;
+  return HEAD_TOP + SIT_SHIFT * sit;
 }
 
-export const RIGHT_SHOULDER_JOINT: Vec3 = [
-  KENNEY_RIGHT_SHOULDER[0] * CHARACTER_SCALE,
-  KENNEY_RIGHT_SHOULDER[1] * CHARACTER_SCALE,
-  KENNEY_RIGHT_SHOULDER[2] * CHARACTER_SCALE,
-];
-// 위팔은 어깨에서 Kenney 손 덩어리 가운데까지. 그 너머의 아래팔(팔꿈치에서 손목까지)과 손을 코드로 덧붙임
-export const UPPER_ARM = 0.48;
-export const FOREARM = 0.4;
-export const FOREARM_RADIUS = 0.06;
-export const WRIST_RADIUS = 0.045;
-// 손목에서 손끝까지. 짚는 곳에 닿는 것은 손끝
-export const HAND_LENGTH = 0.13;
-// 팔꿈치가 굽는 쪽. 바깥·앞으로 굽혀야 아래팔이 큰 머리를 피해 얼굴 앞으로 올라감
-export const ELBOW_POLE: Vec3 = [-0.3, 0.1, 1];
-export const HAND_HALF_DEPTH = 0.04;
-const FINGERTIP_HALF_SIZE = 0.012;
+export const RIGHT_SHOULDER_JOINT: Vec3 = [-arm.shoulder[0], arm.shoulder[1], arm.shoulder[2]];
+export const RAISED_RIGHT_SHOULDER: Vec3 = [-arm.raisedShoulder[0], arm.raisedShoulder[1], arm.raisedShoulder[2]];
+export const UPPER_ARM = arm.upper;
+// 팔꿈치에서 손 가운데까지
+export const FOREARM_REACH = arm.fore + hand.offset;
+export const HAND_RADIUS = hand.radius;
+// 타원체 앞쪽(+z) 겉면에서 (x, y)의 점과 바깥 방향
+export function frontSurface({ center, radius }: Ellipsoid, x: number, y: number): { point: Vec3; normal: Vec3 } {
+  const u = (x - center[0]) / radius[0];
+  const v = (y - center[1]) / radius[1];
+  const w = Math.sqrt(Math.max(0, 1 - u * u - v * v));
+  const normal: Vec3 = [u / radius[0], v / radius[1], w / radius[2]];
+  const length = Math.hypot(...normal);
+  return {
+    point: [x, y, center[2] + w * radius[2]],
+    normal: [normal[0] / length, normal[1] / length, normal[2] / length],
+  };
+}
 
-// 선 자세의 발 가운데 기준 좌표. 앞쪽이 +z이고 캐릭터의 오른쪽은 -x
-// 이마 높이는 모델마다 다르므로 touchLandmarks가 바꿈. 가슴은 허리띠 위로 둠
+// 몸통에 덧입는 장백의·영대·조끼 두께까지. 몸통을 짚는 손은 이만큼 더 떠서 옷 위에 얹힘
+export const CLOTH_THICKNESS = 0.012;
+
+// 손 가운데가 놓일 곳. 손 공이 그 점에서 겉면(옷이면 옷 겉면)에 닿음
+function touching(body: Ellipsoid, x: number, y: number): Vec3 {
+  const { point, normal } = frontSurface(body, x, y);
+  const lift = HAND_RADIUS + (body === torso ? CLOTH_THICKNESS : 0);
+  return [point[0] + normal[0] * lift, point[1] + normal[1] * lift, point[2] + normal[2] * lift];
+}
+
 const CENTER = {
-  FOREHEAD: [0, 0.95, 0.335],
-  LIPS: [0, 0.74, 0.32],
-  CHEST: [-0.02, 0.47, 0.18],
+  FOREHEAD: { body: head, at: [0, 0.995] },
+  LIPS: { body: head, at: [0, face.mouth.y] },
+  CHEST: { body: torso, at: [0, 0.55] },
 } as const;
-// 이마는 눈썹 위에서 앞머리 아래 끝까지가 좁으므로 세로 획을 짧게 함
+// 작은 십자 획. 이마는 눈 위에서 앞머리 아래까지가 좁아 세로 획을 짧게 함
 const STROKE: Record<keyof typeof CENTER, { across: number; down: number }> = {
-  FOREHEAD: { across: 0.04, down: 0.02 },
-  LIPS: { across: 0.05, down: 0.05 },
+  FOREHEAD: { across: 0.035, down: 0.015 },
+  LIPS: { across: 0.04, down: 0.03 },
   CHEST: { across: 0.05, down: 0.05 },
 };
-const near = ([x, y, z]: readonly number[], dx: number, dy: number): Vec3 => [x + dx, y + dy, z];
+const SHOULDER = { x: 0.13, y: 0.615 };
+
+const strokes = Object.fromEntries(
+  (Object.keys(CENTER) as Array<keyof typeof CENTER>).flatMap((part) => {
+    const { body, at } = CENTER[part];
+    const { across, down } = STROKE[part];
+    return [
+      [part, touching(body, at[0], at[1])],
+      [`${part}_UP`, touching(body, at[0], at[1] + down)],
+      [`${part}_DOWN`, touching(body, at[0], at[1] - down)],
+      [`${part}_LEFT`, touching(body, at[0] + across, at[1])],
+      [`${part}_RIGHT`, touching(body, at[0] - across, at[1])],
+    ];
+  }),
+) as Record<Exclude<BodySpot, "REST" | "CHEST_OUT" | "LEFT_SHOULDER" | "RIGHT_SHOULDER">, Vec3>;
+
+// 선 자세의 발 가운데 기준 손 가운데 좌표
 export const BODY_LANDMARKS: Record<BodySpot, Vec3> = {
-  REST: [-0.14, 0.46, 0.3],
-  FOREHEAD: [...CENTER.FOREHEAD],
-  LIPS: [...CENTER.LIPS],
-  CHEST: [...CENTER.CHEST],
-  CHEST_OUT: [-0.05, 0.5, 0.42],
-  LEFT_SHOULDER: [0.19, 0.56, 0.18],
-  RIGHT_SHOULDER: [-0.19, 0.56, 0.18],
-  ...(Object.fromEntries(
-    (["FOREHEAD", "LIPS", "CHEST"] as const).flatMap((part) => [
-      [`${part}_UP`, near(CENTER[part], 0, STROKE[part].down)],
-      [`${part}_DOWN`, near(CENTER[part], 0, -STROKE[part].down)],
-      [`${part}_LEFT`, near(CENTER[part], STROKE[part].across, 0)],
-      [`${part}_RIGHT`, near(CENTER[part], -STROKE[part].across, 0)],
-    ]),
-  ) as Record<`${keyof typeof CENTER}_${"UP" | "DOWN" | "LEFT" | "RIGHT"}`, Vec3>),
+  REST: [-0.12, 0.42, 0.25],
+  CHEST_OUT: [-0.05, 0.58, 0.36],
+  LEFT_SHOULDER: touching(torso, SHOULDER.x, SHOULDER.y),
+  RIGHT_SHOULDER: touching(torso, -SHOULDER.x, SHOULDER.y),
+  ...strokes,
 };
 
 // 손이 몸에 닿는 곳. 손이 머무는 곳과 가슴 치기 준비 자리는 뺌
 export const TOUCH_SPOTS = (Object.keys(BODY_LANDMARKS) as BodySpot[]).filter(
   (spot) => spot !== "REST" && spot !== "CHEST_OUT",
 );
-
-// frontAt은 선 자세에서 앞에서 본 (x, y)의 몸 겉면 z. 손끝 넓이 안의 가장 튀어나온 면에 손끝이 닿게 함
-// foreheadY는 그 모델의 이마 가운데 높이. 눈썹 위 피부와 앞머리 아래 끝 사이
-export function touchLandmarks(
-  frontAt: (x: number, y: number) => number | null,
-  foreheadY: number = CENTER.FOREHEAD[1],
-): Record<BodySpot, Vec3> {
-  const result = { ...BODY_LANDMARKS };
-  const lift = foreheadY - CENTER.FOREHEAD[1];
-  for (const spot of TOUCH_SPOTS) {
-    const [x, baseY, z] = BODY_LANDMARKS[spot];
-    const y = spot.startsWith("FOREHEAD") ? baseY + lift : baseY;
-    const fronts = [
-      [0, 0],
-      [FINGERTIP_HALF_SIZE, 0],
-      [-FINGERTIP_HALF_SIZE, 0],
-      [0, FINGERTIP_HALF_SIZE],
-      [0, -FINGERTIP_HALF_SIZE],
-    ]
-      .map(([dx, dy]) => frontAt(x + dx, y + dy))
-      .filter((front): front is number => front !== null);
-    result[spot] = [x, y, fronts.length > 0 ? Math.max(...fronts) + HAND_HALF_DEPTH : z];
-  }
-  return result;
-}

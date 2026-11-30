@@ -1,0 +1,282 @@
+import {
+  Bone,
+  BufferAttribute,
+  Group,
+  Skeleton,
+  SkinnedMesh,
+  Sphere,
+  SphereGeometry,
+  Uint16BufferAttribute,
+  Vector3,
+  type BufferGeometry,
+  type Mesh,
+  type MeshStandardMaterial,
+} from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import type { Build, Look } from "@/game/art/looks";
+import { HAIR, TOY_BODY, type Triple } from "@/game/art/toyBody";
+import { HAND_RADIUS, frontSurface } from "@/game/bodyScale";
+import type { ToyColor } from "./palette";
+import { ball, capsule, toyMesh, toyVertexMaterial } from "./toyKit";
+import { vestmentPieces } from "./vestments";
+
+export const BONE_NAMES = [
+  "body",
+  "torso",
+  "head",
+  "upperArmR",
+  "foreArmR",
+  "handR",
+  "upperArmL",
+  "foreArmL",
+  "handL",
+  "thighR",
+  "shinR",
+  "thighL",
+  "shinL",
+] as const;
+export type BoneName = (typeof BONE_NAMES)[number];
+
+// 팔다리 뼈는 기본 자세에서 아래(-y)로 뻗음. 팔 뼈는 몸 뼈 바로 아래에 두고 매 프레임 자리와 방향을 정함
+export const LIMB_AXIS = new Vector3(0, -1, 0);
+
+export type ToyCharacter = {
+  // 사람 하나를 한 번에 그림. 몸·얼굴·옷은 칠한 색을 정점에 담음
+  mesh: SkinnedMesh;
+  root: Group;
+  bones: Record<BoneName, Bone>;
+  dispose: () => void;
+};
+
+type Piece = { mesh: Mesh; bone: BoneName };
+
+const { head, neck, torso, hips, leg, shoe, arm, hand, face } = TOY_BODY;
+// 체형별 엉덩이·다리·팔 굵기 배율. 짚는 곳이 있는 몸통과 머리는 바꾸지 않음
+const BUILD: Record<Build, { hips: number; leg: number; arm: number }> = {
+  SLIM: { hips: 1, leg: 1, arm: 1 },
+  STOUT: { hips: 1.1, leg: 1.12, arm: 1.08 },
+};
+const SHOULDER_BALL = 1.12;
+const ELBOW_BALL = 1.1;
+// 얼굴 점은 반쯤 묻어 겉면에 붙어 보이게 함
+const FACE_SINK = 0.5;
+// 사람 가까이 오는 시연·1인칭에서도 각지지 않게
+const SEGMENTS = {
+  head: [28, 20],
+  body: [20, 14],
+  shoe: [14, 10],
+  hand: [16, 12],
+  dot: [8, 5],
+  joint: [16, 12],
+  limb: [4, 16],
+} as const satisfies Record<string, [number, number]>;
+// 팔을 들거나 앉아도 화면 밖으로 잘리지 않을 만큼 넉넉한 경계
+const BOUNDS = new Sphere(new Vector3(0, 0.55, 0.1), 1);
+
+const mirror = ([x, y, z]: Triple, side: number): Triple => [x * side, y, z];
+
+function ellipsoid(color: ToyColor, center: Triple, radius: Triple, segments: readonly [number, number]): Mesh {
+  return ball(color, 1, center, { scale: radius, segments: [...segments] });
+}
+
+// 얼굴 겉면 (x, y)에 붙인 납작한 점
+function faceDot(color: ToyColor, x: number, y: number, radius: Triple): Mesh {
+  const { point, normal } = frontSurface(head, x, y);
+  const sink = radius[2] * FACE_SINK;
+  const dot = ellipsoid(
+    color,
+    [point[0] - normal[0] * sink, point[1] - normal[1] * sink, point[2] - normal[2] * sink],
+    radius,
+    SEGMENTS.dot,
+  );
+  dot.rotation.set(-Math.asin(normal[1]), Math.atan2(normal[0], normal[2]), 0, "YXZ");
+  return dot;
+}
+
+function hairPieces(look: Look): Mesh[] {
+  const style = HAIR.styles[look.hair];
+  const radius: Triple = [
+    head.radius[0] + HAIR.thickness + style.puff,
+    head.radius[1] + HAIR.thickness,
+    head.radius[2] + HAIR.thickness + style.puff,
+  ];
+  // 반구를 뒤로 기울여 앞은 이마를 드러내고 뒤통수는 덮음
+  const cap = toyMesh(new SphereGeometry(1, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2), look.hairColor, head.center);
+  cap.scale.set(...radius);
+  cap.rotation.x = -style.tilt;
+  const pieces = [cap];
+  if (style.backDown > 0) {
+    const back = toyMesh(
+      new SphereGeometry(1, 16, 10, Math.PI, Math.PI, 0, Math.PI * style.backDown),
+      look.hairColor,
+      head.center,
+    );
+    back.scale.set(...radius);
+    pieces.push(back);
+  }
+  if (style.bun) pieces.push(ball(look.hairColor, style.bun.radius, style.bun.at, { segments: [...SEGMENTS.joint] }));
+  return pieces;
+}
+
+function piecesOf(look: Look): Piece[] {
+  const build = BUILD[look.build];
+  const sleeve = look.shirt;
+  const forearm: ToyColor = look.vestment ? look.shirt : "skin";
+  const pieces: Piece[] = [
+    { mesh: ellipsoid(look.shirt, torso.center, torso.radius, SEGMENTS.body), bone: "torso" },
+    {
+      mesh: ellipsoid(
+        look.pants,
+        hips.center,
+        [hips.radius[0] * build.hips, hips.radius[1], hips.radius[2] * build.hips],
+        SEGMENTS.body,
+      ),
+      bone: "body",
+    },
+    { mesh: ellipsoid("skin", head.center, head.radius, SEGMENTS.head), bone: "head" },
+    ...hairPieces(look).map((mesh): Piece => ({ mesh, bone: "head" })),
+    { mesh: faceDot("mouth", 0, face.mouth.y, face.mouth.radius), bone: "head" },
+  ];
+  for (const side of [1, -1]) {
+    pieces.push(
+      { mesh: faceDot("eye", face.eye.x * side, face.eye.y, face.eye.radius), bone: "head" },
+      { mesh: faceDot("cheek", face.cheek.x * side, face.cheek.y, face.cheek.radius), bone: "head" },
+    );
+  }
+
+  for (const [side, suffix] of [[1, "L"], [-1, "R"]] as const) {
+    const shoulder = mirror(arm.shoulder, side);
+    const elbow: Triple = [shoulder[0], shoulder[1] - arm.upper, shoulder[2]];
+    const wrist: Triple = [elbow[0], elbow[1] - arm.fore, elbow[2]];
+    const upperRadius = arm.upperRadius * build.arm;
+    const foreRadius = arm.foreRadius * build.arm;
+    pieces.push(
+      {
+        mesh: ball(sleeve, upperRadius * SHOULDER_BALL, shoulder, { segments: [...SEGMENTS.joint] }),
+        bone: `upperArm${suffix}`,
+      },
+      {
+        mesh: capsule(sleeve, upperRadius, arm.upper - upperRadius, [shoulder[0], shoulder[1] - arm.upper / 2, shoulder[2]], { segments: [...SEGMENTS.limb] }),
+        bone: `upperArm${suffix}`,
+      },
+      // 위팔과 아래팔 캡슐 끝이 겹치는 이음새를 덮는 소매 끝 공
+      {
+        mesh: ball(sleeve, upperRadius * ELBOW_BALL, elbow, { segments: [...SEGMENTS.joint] }),
+        bone: `upperArm${suffix}`,
+      },
+      {
+        mesh: capsule(forearm, foreRadius, arm.fore - foreRadius, [elbow[0], elbow[1] - arm.fore / 2, elbow[2]], { segments: [...SEGMENTS.limb] }),
+        bone: `foreArm${suffix}`,
+      },
+      {
+        mesh: ball("skin", HAND_RADIUS, [wrist[0], wrist[1] - hand.offset, wrist[2]], { segments: [...SEGMENTS.hand] }),
+        bone: `hand${suffix}`,
+      },
+    );
+
+    const hip = mirror(leg.hip, side);
+    const knee: Triple = [hip[0], hip[1] - leg.thigh, hip[2]];
+    const ankle: Triple = [knee[0], knee[1] - leg.shin, knee[2]];
+    const legRadius = leg.radius * build.leg;
+    pieces.push(
+      {
+        mesh: capsule(look.pants, legRadius, leg.thigh, [hip[0], hip[1] - leg.thigh / 2, hip[2]], { segments: [...SEGMENTS.limb] }),
+        bone: `thigh${suffix}`,
+      },
+      {
+        mesh: capsule(look.pants, legRadius, leg.shin - legRadius, [knee[0], knee[1] - leg.shin / 2, knee[2]], { segments: [...SEGMENTS.limb] }),
+        bone: `shin${suffix}`,
+      },
+      {
+        mesh: ellipsoid("shoe", [ankle[0], shoe.radius[1], ankle[2] + shoe.forward], shoe.radius, SEGMENTS.shoe),
+        bone: `shin${suffix}`,
+      },
+    );
+  }
+
+  if (look.vestment) pieces.push(...vestmentPieces(look.vestment));
+  return pieces;
+}
+
+// 조각마다 자리를 굳히고 색과 뼈 번호를 정점에 담음. 조각 geometry는 결과에 옮겨 담은 뒤 해제
+function bakePiece({ mesh, bone }: Piece): BufferGeometry {
+  mesh.updateMatrix();
+  const geometry = (mesh.geometry as BufferGeometry).clone();
+  (mesh.geometry as BufferGeometry).dispose();
+  geometry.applyMatrix4(mesh.matrix);
+  for (const name of Object.keys(geometry.attributes)) {
+    if (name !== "position" && name !== "normal") geometry.deleteAttribute(name);
+  }
+  const count = geometry.getAttribute("position").count;
+  const { r, g, b } = (mesh.material as MeshStandardMaterial).color;
+  const colors = new Float32Array(count * 3);
+  const indices = new Uint16Array(count * 4);
+  const weights = new Float32Array(count * 4);
+  const boneIndex = BONE_NAMES.indexOf(bone);
+  for (let k = 0; k < count; k++) {
+    colors.set([r, g, b], k * 3);
+    indices[k * 4] = boneIndex;
+    weights[k * 4] = 1;
+  }
+  geometry.setAttribute("color", new BufferAttribute(colors, 3));
+  geometry.setAttribute("skinIndex", new Uint16BufferAttribute(indices, 4));
+  geometry.setAttribute("skinWeight", new BufferAttribute(weights, 4));
+  return geometry;
+}
+
+function restBones(): Record<BoneName, Bone> {
+  const bones = Object.fromEntries(
+    BONE_NAMES.map((name) => {
+      const bone = new Bone();
+      bone.name = name;
+      return [name, bone];
+    }),
+  ) as Record<BoneName, Bone>;
+  const { body } = bones;
+  const place = (name: BoneName, at: Triple, parent: Bone = body) => {
+    bones[name].position.set(...at);
+    parent.add(bones[name]);
+  };
+  place("torso", [0, torso.center[1] - torso.radius[1], 0]);
+  place("head", neck);
+  for (const [side, suffix] of [[1, "L"], [-1, "R"]] as const) {
+    const shoulder = mirror(arm.shoulder, side);
+    place(`upperArm${suffix}`, shoulder);
+    place(`foreArm${suffix}`, [shoulder[0], shoulder[1] - arm.upper, shoulder[2]]);
+    place(`hand${suffix}`, [shoulder[0], shoulder[1] - arm.upper - arm.fore - hand.offset, shoulder[2]]);
+    const hip = mirror(leg.hip, side);
+    place(`thigh${suffix}`, hip);
+    place(`shin${suffix}`, [0, -leg.thigh, 0], bones[`thigh${suffix}`]);
+  }
+  return bones;
+}
+
+export function createToyCharacter(look: Look): ToyCharacter {
+  const parts = piecesOf(look).map(bakePiece);
+  const geometry = mergeGeometries(parts, false);
+  for (const part of parts) part.dispose();
+  if (!geometry) throw new Error("둥근 캐릭터 합치기 실패");
+
+  const bones = restBones();
+  const root = new Group();
+  const mesh = new SkinnedMesh(geometry, toyVertexMaterial());
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.boundingSphere = BOUNDS.clone();
+  root.add(bones.body, mesh);
+  root.updateMatrixWorld(true);
+  const skeleton = new Skeleton(BONE_NAMES.map((name) => bones[name]));
+  mesh.bind(skeleton);
+
+  return {
+    mesh,
+    root,
+    bones,
+    dispose: () => {
+      root.removeFromParent();
+      geometry.dispose();
+      skeleton.dispose();
+    },
+  };
+}
+

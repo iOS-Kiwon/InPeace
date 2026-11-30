@@ -1,37 +1,54 @@
 import { READER_SEAT_ID, type ActorRole } from "../massStaging";
-import type { CharacterTint, ModelId } from "./modelManifest";
+import type { HairStyle } from "./toyBody";
+import type { ToyColor } from "./toyPalette";
 
 export type Vestment = "PRIEST" | "READER";
+export type Build = "SLIM" | "STOUT";
 
-export type Look = { model: ModelId; tint?: CharacterTint; vestment?: Vestment };
+export type Look = {
+  build: Build;
+  hair: HairStyle;
+  hairColor: ToyColor;
+  shirt: ToyColor;
+  pants: ToyColor;
+  vestment?: Vestment;
+};
 
-export const PLAYER_LOOK: Look = { model: "char/male-a", tint: { shirt: 0xee8f78, trousers: 0x5f7896 } };
+export const PLAYER_LOOK: Look = { build: "SLIM", hair: "CROP", hairColor: "hairBlack", shirt: "red", pants: "blue" };
 
-// 소매와 바지까지 장백의 색으로 칠해 덧옷 아래로 보여도 흰 옷으로 보이게 함
+// 소매와 바지까지 장백의 색이라 장백의 아래로 보여도 흰 옷으로 보임
 export const PRIEST_LOOK: Look = {
-  model: "char/male-a",
-  tint: { shirt: 0xfbf7ee, trousers: 0xfbf7ee, skin: 0xeebd96 },
+  build: "SLIM",
+  hair: "CROP",
+  hairColor: "hairGrey",
+  shirt: "white",
+  pants: "white",
   vestment: "PRIEST",
 };
 
-export const READER_LOOK: Look = { model: "char/female-c", tint: { shirt: 0xf4efe4 }, vestment: "READER" };
+export const READER_LOOK: Look = {
+  build: "SLIM",
+  hair: "BOB",
+  hairColor: "hairBrown",
+  shirt: "white",
+  pants: "opening",
+  vestment: "READER",
+};
 
-// 신자마다 색표 그림 사본이 생기므로 조합을 이 목록으로 묶어 둠
+// 신자마다 몸을 따로 만들므로 조합을 이 목록으로 묶어 둠
 export const CONGREGATION_LOOKS: Look[] = [
-  { model: "char/male-a", tint: { shirt: 0x8fb996, trousers: 0x6d5a4b } },
-  { model: "char/male-a", tint: { shirt: 0xe0b65a, trousers: 0x4f5d6b } },
-  { model: "char/male-a", tint: { shirt: 0xa99ad6, trousers: 0x6d5a4b } },
-  { model: "char/male-a", tint: { shirt: 0x7fb2d9, trousers: 0x4f5d6b } },
-  { model: "char/male-d" },
-  { model: "char/male-d", tint: { hair: 0x2f2622 } },
-  { model: "char/male-d", tint: { hair: 0x9a6a44 } },
-  { model: "char/female-c", tint: { shirt: 0xe39aa6 } },
-  { model: "char/female-c", tint: { shirt: 0x6fb3a8 } },
-  { model: "char/female-c", tint: { shirt: 0xd9a07a } },
-  { model: "char/female-c", tint: { shirt: 0x8fb996 } },
-  { model: "char/female-d" },
-  { model: "char/female-d", tint: { hair: 0x6b4a3a } },
-  { model: "char/female-d", tint: { hair: 0x2f2622 } },
+  { build: "SLIM", hair: "CROP", hairColor: "hairBrown", shirt: "green", pants: "opening" },
+  { build: "STOUT", hair: "CROP", hairColor: "hairBlack", shirt: "yellow", pants: "blueDark" },
+  { build: "SLIM", hair: "CROP", hairColor: "hairChestnut", shirt: "blue", pants: "metal" },
+  { build: "STOUT", hair: "CROP", hairColor: "hairGrey", shirt: "purple", pants: "opening" },
+  { build: "SLIM", hair: "BOB", hairColor: "hairBlack", shirt: "pink", pants: "blueDark" },
+  { build: "SLIM", hair: "BOB", hairColor: "hairChestnut", shirt: "glass", pants: "metal" },
+  { build: "STOUT", hair: "BOB", hairColor: "hairBrown", shirt: "green", pants: "blueDark" },
+  { build: "SLIM", hair: "BOB", hairColor: "hairGrey", shirt: "yellow", pants: "opening" },
+  { build: "SLIM", hair: "BUN", hairColor: "hairBlack", shirt: "purple", pants: "metal" },
+  { build: "STOUT", hair: "BUN", hairColor: "hairBrown", shirt: "red", pants: "opening" },
+  { build: "SLIM", hair: "BUN", hairColor: "hairChestnut", shirt: "gold", pants: "blueDark" },
+  { build: "STOUT", hair: "CROP", hairColor: "hairBrown", shirt: "pink", pants: "metal" },
 ];
 
 export function congregationLook(id: string): Look {

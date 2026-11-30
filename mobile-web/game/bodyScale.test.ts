@@ -1,26 +1,40 @@
 import { describe, expect, it } from "vitest";
-import { CHARACTER_HEAD } from "./art/modelManifest";
+import { HAIR, HAIR_STYLES, TOY_BODY, type Ellipsoid } from "./art/toyBody";
+import { TOY_TREE } from "./art/toyTree";
 import {
   BODY_LANDMARKS,
   CHARACTER_HEIGHT,
-  CHARACTER_SCALE,
-  HAND_HALF_DEPTH,
+  CLOTH_THICKNESS,
+  HAND_RADIUS,
   HEAD_HEIGHT,
   HEAD_TOP,
   HEAD_WIDTH,
   SEATED_EYE_HEIGHT,
   SEAT_SURFACE_HEIGHT,
-  SIT_LIFT,
   SIT_SHIFT,
   STANDING_EYE_HEIGHT,
   TOUCH_SPOTS,
   seatedHeadTop,
-  touchLandmarks,
 } from "./bodyScale";
 import type { BodySpot } from "./massScript";
 import { WORLD } from "./worldMap";
-
 const church = WORLD.CHURCH;
+
+// 겉면을 촘촘히 훑어 가장 가까운 거리를 잼. 테스트용이라 느려도 됨
+function distanceToEllipsoid(point: readonly number[], { center, radius }: Ellipsoid): number {
+  let best = Infinity;
+  for (let i = 0; i <= 180; i++) {
+    const theta = (i / 180) * Math.PI;
+    for (let j = 0; j < 360; j++) {
+      const phi = (j / 360) * Math.PI * 2;
+      const x = center[0] + radius[0] * Math.sin(theta) * Math.cos(phi);
+      const y = center[1] + radius[1] * Math.cos(theta);
+      const z = center[2] + radius[2] * Math.sin(theta) * Math.sin(phi);
+      best = Math.min(best, Math.hypot(point[0] - x, point[1] - y, point[2] - z));
+    }
+  }
+  return best;
+}
 const pews = church.props.filter((prop) => prop.kind === "PEW");
 const spots = Object.entries(BODY_LANDMARKS) as Array<[BodySpot, [number, number, number]]>;
 
@@ -78,37 +92,43 @@ describe("몸 크기", () => {
     }
   });
 
-  it("머리 폭과 꼭대기는 쓰는 캐릭터 중 가장 큰 값", () => {
-    const heads = Object.values(CHARACTER_HEAD);
-    for (const head of heads) {
-      expect(head.halfWidth * 2 * CHARACTER_SCALE).toBeLessThanOrEqual(HEAD_WIDTH + 1e-9);
-      expect(head.top * CHARACTER_SCALE).toBeLessThanOrEqual(HEAD_TOP + 1e-9);
-    }
-    expect(heads.some((head) => Math.abs(head.top * CHARACTER_SCALE - HEAD_TOP) < 1e-9)).toBe(true);
-    expect(HEAD_TOP).toBeGreaterThanOrEqual(CHARACTER_HEIGHT);
+  it("머리카락 꼭대기가 키와 같고, 장난감 나무 잎은 그보다 위", () => {
+    expect(HEAD_TOP).toBeCloseTo(CHARACTER_HEIGHT, 9);
+    const lowestLeaf = Math.min(...TOY_TREE.blobs.map(({ at, radius }) => at[1] - radius));
+    expect(lowestLeaf).toBeGreaterThanOrEqual(HEAD_TOP);
   });
 
-  it("앉으면 몸통이 앉는 면 높이로 내려가고, 눈과 머리도 같은 만큼 내려감", () => {
-    expect(SIT_SHIFT).toBeLessThan(0);
+  it("앉으면 엉덩이가 앉는 면에 닿고, 눈과 머리도 같은 만큼 내려감", () => {
+    const { hips } = TOY_BODY;
+    expect(hips.center[1] - hips.radius[1] + SIT_SHIFT).toBeCloseTo(SEAT_SURFACE_HEIGHT, 9);
     expect(SEATED_EYE_HEIGHT - STANDING_EYE_HEIGHT).toBeCloseTo(SIT_SHIFT, 9);
     expect(seatedHeadTop(1) - seatedHeadTop(0)).toBeCloseTo(SIT_SHIFT, 9);
-    expect(SIT_LIFT).toBeGreaterThan(0);
   });
 
-  it("짚는 곳은 몸 겉면에서 손 두께 절반만큼 앞", () => {
-    const flat = touchLandmarks(() => 0.2);
-    for (const spot of TOUCH_SPOTS) expect(flat[spot][2], spot).toBeCloseTo(0.2 + HAND_HALF_DEPTH, 9);
-    expect(flat.REST).toEqual(BODY_LANDMARKS.REST);
-    expect(flat.CHEST_OUT).toEqual(BODY_LANDMARKS.CHEST_OUT);
+  it("앉아서 다리를 앞으로 뻗어도 다리가 앉는 면 아래로 내려가지 않음", () => {
+    const { leg } = TOY_BODY;
+    expect(leg.hip[1] + SIT_SHIFT - leg.radius).toBeGreaterThanOrEqual(SEAT_SURFACE_HEIGHT);
   });
 
-  it("손바닥 넓이 안에 튀어나온 면이 있으면 그 면에 맞춤", () => {
-    const [x, y] = BODY_LANDMARKS.CHEST;
-    const bump = touchLandmarks((px, py) => (px === x && py > y ? 0.25 : 0.15));
-    expect(bump.CHEST[2]).toBeCloseTo(0.25 + HAND_HALF_DEPTH, 9);
+  it("짚는 곳의 손 공은 얼굴 겉면, 몸통은 덧입는 옷 겉면에 닿음", () => {
+    const { head, torso } = TOY_BODY;
+    for (const spot of TOUCH_SPOTS) {
+      const onHead = spot.startsWith("FOREHEAD") || spot.startsWith("LIPS");
+      const expected = HAND_RADIUS + (onHead ? 0 : CLOTH_THICKNESS);
+      expect(distanceToEllipsoid(BODY_LANDMARKS[spot], onHead ? head : torso), spot).toBeCloseTo(expected, 2);
+    }
   });
 
-  it("앞에서 몸이 안 보이는 곳은 기본 좌표를 씀", () => {
-    expect(touchLandmarks(() => null)).toEqual(BODY_LANDMARKS);
+  it("이마를 짚는 손은 눈 위에 있고, 손 가운데는 모든 머리 모양의 앞머리 끝보다 낮음", () => {
+    const { head, face } = TOY_BODY;
+    const eyeTop = face.eye.y + face.eye.radius[1];
+    for (const spot of TOUCH_SPOTS.filter((each) => each.startsWith("FOREHEAD"))) {
+      const [, y] = BODY_LANDMARKS[spot];
+      expect(y - HAND_RADIUS, spot).toBeGreaterThan(eyeTop);
+      for (const style of HAIR_STYLES) {
+        const fringe = head.center[1] + (head.radius[1] + HAIR.thickness) * Math.sin(HAIR.styles[style].tilt);
+        expect(y, `${spot} ${style}`).toBeLessThan(fringe);
+      }
+    }
   });
 });

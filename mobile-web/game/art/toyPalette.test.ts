@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACCENT_COLORS, BASE_COLORS, DETAIL_COLORS, TOY_COLORS, type ToyColor } from "./toyPalette";
+import { ACCENT_COLORS, BASE_COLORS, BODY_COLORS, DETAIL_COLORS, TOY_COLORS, type ToyColor } from "./toyPalette";
 
 const channels = (hex: number) => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255].map((v) => v / 255);
 const lightness = (hex: number) => {
@@ -10,6 +10,14 @@ const lightness = (hex: number) => {
 const chroma = (hex: number) => {
   const rgb = channels(hex);
   return Math.max(...rgb) - Math.min(...rgb);
+};
+const hue = (hex: number) => {
+  const [r, g, b] = channels(hex);
+  const max = Math.max(r, g, b);
+  const range = max - Math.min(r, g, b);
+  if (range === 0) return 0;
+  const sector = max === r ? ((g - b) / range + 6) % 6 : max === g ? (b - r) / range + 2 : (r - g) / range + 4;
+  return sector * 60;
 };
 
 describe("장난감 색표", () => {
@@ -32,8 +40,23 @@ describe("장난감 색표", () => {
     }
   });
 
+  it("피부색은 따뜻한 중간 밝기", () => {
+    expect(hue(BODY_COLORS.skin)).toBeGreaterThanOrEqual(15);
+    expect(hue(BODY_COLORS.skin)).toBeLessThanOrEqual(45);
+    expect(lightness(BODY_COLORS.skin)).toBeGreaterThanOrEqual(0.3);
+    expect(lightness(BODY_COLORS.skin)).toBeLessThanOrEqual(0.85);
+  });
+
+  it("머리카락·눈·입·신발은 피부보다 어둡고, 볼은 피부보다 밝은 분홍", () => {
+    const darker = ["hairBlack", "hairBrown", "hairChestnut", "hairGrey", "eye", "mouth", "shoe"] as const;
+    for (const key of darker) expect(lightness(BODY_COLORS[key]), key).toBeLessThan(lightness(BODY_COLORS.skin));
+    for (const key of ["eye", "shoe"] as const) expect(lightness(BODY_COLORS[key]), key).toBeLessThanOrEqual(0.3);
+    expect(lightness(BODY_COLORS.cheek)).toBeGreaterThan(lightness(BODY_COLORS.skin));
+    expect(hue(BODY_COLORS.cheek)).toBeLessThanOrEqual(15);
+  });
+
   it("한 키는 한 묶음에만 있고 TOY_COLORS에서 같은 값", () => {
-    const groups = [BASE_COLORS, ACCENT_COLORS, DETAIL_COLORS];
+    const groups = [BASE_COLORS, ACCENT_COLORS, DETAIL_COLORS, BODY_COLORS];
     const keys = groups.flatMap((group) => Object.keys(group));
     expect(new Set(keys).size).toBe(keys.length);
     expect(Object.keys(TOY_COLORS).sort()).toEqual([...keys].sort());
@@ -43,7 +66,7 @@ describe("장난감 색표", () => {
   });
 
   it("값을 바꿀 수 없음", () => {
-    for (const table of [TOY_COLORS, BASE_COLORS, ACCENT_COLORS, DETAIL_COLORS]) {
+    for (const table of [TOY_COLORS, BASE_COLORS, ACCENT_COLORS, DETAIL_COLORS, BODY_COLORS]) {
       expect(Object.isFrozen(table)).toBe(true);
     }
   });

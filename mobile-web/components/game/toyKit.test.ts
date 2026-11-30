@@ -7,7 +7,9 @@ import {
   contactShadow,
   mergeByMaterial,
   roundedBox,
+  disposeToyMaterials,
   toyMaterial,
+  toyVertexMaterial,
 } from "./toyKit";
 
 const meshesOf = (root: Object3D): Mesh[] => {
@@ -162,5 +164,24 @@ describe("mergeByMaterial", () => {
     expect(meshes).toHaveLength(2);
     expect(meshes.filter((mesh) => mesh.visible)).toHaveLength(1);
     expect(hidden.visible).toBe(false);
+  });
+});
+
+describe("재질 나눠 쓰기", () => {
+  it("정점 색 재질은 마감마다 하나이고, 색표 재질과 같은 종류·같은 거칠기", () => {
+    const vertex = toyVertexMaterial();
+    expect(toyVertexMaterial("GLOSS")).toBe(vertex);
+    expect(toyVertexMaterial("MATTE")).not.toBe(vertex);
+    expect(vertex.vertexColors).toBe(true);
+    expect(vertex.color.getHex()).toBe(0xffffff);
+    expect(vertex.type).toBe(toyMaterial("red").type);
+    expect(vertex.roughness).toBe(toyMaterial("red").roughness);
+    expect(vertex.metalness).toBe(toyMaterial("red").metalness);
+  });
+
+  it("disposeToyMaterials 뒤에는 새 재질을 만듦", () => {
+    const before = toyVertexMaterial();
+    disposeToyMaterials();
+    expect(toyVertexMaterial()).not.toBe(before);
   });
 });

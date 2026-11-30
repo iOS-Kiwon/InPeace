@@ -49,6 +49,18 @@ export function toyMaterial(color: ToyColor, finish: Finish = "GLOSS"): MeshStan
   return found;
 }
 
+/** 색을 정점마다 담은 도형용. 같은 마감이면 늘 같은 재질 객체 */
+export function toyVertexMaterial(finish: Finish = "GLOSS"): MeshStandardMaterial {
+  const key = `vertex/${finish}`;
+  let found = materials.get(key);
+  if (!found) {
+    found = new MeshStandardMaterial({ vertexColors: true, roughness: ROUGHNESS[finish], metalness: 0 });
+    found.name = key;
+    materials.set(key, found);
+  }
+  return found;
+}
+
 function contactShadowMaterial(): MeshBasicMaterial {
   shadowMaterial ??= new MeshBasicMaterial({
     color: SHADOW_COLOR,
@@ -134,15 +146,15 @@ export function ball(
   return mesh;
 }
 
-/** 세로로 선 캡슐. length는 둥근 끝을 뺀 가운데 길이 */
+/** 세로로 선 캡슐. length는 둥근 끝을 뺀 가운데 길이. segments는 [둥근 끝, 둘레] */
 export function capsule(
   color: ToyColor,
   radius: number,
   length: number,
   position: Triple,
-  options?: ToyShapeOptions,
+  { segments = [6, 14], ...options }: ToyShapeOptions & { segments?: [number, number] } = {},
 ): Mesh {
-  return toyMesh(new CapsuleGeometry(radius, length, 6, 14), color, position, options);
+  return toyMesh(new CapsuleGeometry(radius, length, ...segments), color, position, options);
 }
 
 export function cylinder(

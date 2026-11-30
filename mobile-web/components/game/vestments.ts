@@ -1,91 +1,63 @@
-import {
-  BufferGeometry,
-  CylinderGeometry,
-  Group,
-  Mesh,
-  MeshStandardMaterial,
-  type Object3D,
-} from "three";
-import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { pastelHex } from "@/game/art/pastel";
+import { LatheGeometry, SphereGeometry, Vector2, type Mesh } from "three";
 import type { Vestment } from "@/game/art/looks";
-import { CHARACTER_SCALE } from "@/game/bodyScale";
-import { PALETTE } from "./palette";
+import { TOY_BODY } from "@/game/art/toyBody";
+import { toyMesh } from "./toyKit";
 
-const VEST_NAVY = 0x7d8fb3;
+export type VestmentPiece = { mesh: Mesh; bone: "torso" };
 
-type Piece = { geometry: BufferGeometry; color: number; at: [number, number, number]; tilt?: number };
+const { torso } = TOY_BODY;
+// 몸통 겉에 붙는 옷 두께. 짚는 곳 높이(CLOTH_THICKNESS) 안에 들어야 손이 옷을 파고들지 않음
+const ALB_GAP = 0.006;
+const STOLE_GAP = 0.004;
+const VEST_GAP = 0.006;
+// 영대 한 줄이 덮는 각도(앞이 0, 캐릭터 왼쪽이 +). 가슴 가운데는 비워 둠
+const STOLE_PHI = { start: 0.22, length: 0.26 };
+const STOLE_BOTTOM = 0.2;
+const DEPTH_RATIO = (torso.radius[2] + ALB_GAP) / (torso.radius[0] + ALB_GAP);
 
-function tube(top: number, bottom: number, height: number, depth: number): BufferGeometry {
-  const geometry = new CylinderGeometry(top, bottom, height, 8, 1);
-  geometry.rotateY(Math.PI / 8);
-  geometry.scale(1, 1, depth);
+// 몸통 타원체의 그 높이 반폭
+function torsoHalfWidth(y: number): number {
+  const v = (y - torso.center[1]) / torso.radius[1];
+  return torso.radius[0] * Math.sqrt(Math.max(0, 1 - v * v));
+}
+
+// 위는 몸통을 감싸고 허리 아래로 퍼져 발목까지 내려옴. 아래에서 위로
+function albProfile(gap: number, bottom: number): Vector2[] {
+  const skirt: Array<[number, number]> = [
+    [0.27, 0.045],
+    [0.255, 0.12],
+    [0.232, 0.3],
+    [0.216, 0.44],
+  ];
+  const upper = Array.from({ length: 9 }, (_, i) => {
+    const y = 0.47 + (i / 8) * (torso.center[1] + torso.radius[1] - 0.01 - 0.47);
+    return [torsoHalfWidth(y) + gap, y] as [number, number];
+  });
+  return [...skirt.filter(([, y]) => y >= bottom), ...upper].map(([r, y]) => new Vector2(r, y));
+}
+
+function albShell(gap: number, bottom: number, phiStart = 0, phiLength = Math.PI * 2): LatheGeometry {
+  const geometry = new LatheGeometry(albProfile(gap, bottom), 28, phiStart, phiLength);
+  geometry.scale(1, 1, DEPTH_RATIO);
   return geometry;
 }
 
-// 선 자세의 발 가운데 기준 좌표(m)
-function piecesOf(kind: Vestment): Piece[] {
+// 선 자세의 발 가운데 기준. 숨쉬기를 따라 움직이도록 모두 몸통 뼈에 붙임
+export function vestmentPieces(kind: Vestment): VestmentPiece[] {
   if (kind === "PRIEST") {
-    const albTop = 0.62;
-    const albBottom = 0.05;
-    const albDepth = 0.9;
-    const front = (radius: number) => -0.05 + radius * Math.cos(Math.PI / 8) * albDepth;
-    // 영대는 장백의 앞면을 따라 기울여 걸침
-    const stoleTop = 0.6;
-    const stoleBottom = 0.16;
-    const radiusAt = (y: number) => 0.36 + ((albTop - y) / (albTop - albBottom)) * 0.07;
-    const zTop = front(radiusAt(stoleTop)) + 0.012;
-    const zBottom = front(radiusAt(stoleBottom)) + 0.012;
-    const stoleLength = stoleTop - stoleBottom;
-    const tilt = Math.atan2(zTop - zBottom, stoleLength);
-    const stole = () => new RoundedBoxGeometry(0.075, stoleLength, 0.022, 1, 0.008);
-    return [
-      {
-        geometry: tube(0.36, 0.43, albTop - albBottom, albDepth),
-        color: PALETTE.alb,
-        at: [0, (albTop + albBottom) / 2, -0.05],
-      },
-      {
-        geometry: stole(),
-        color: PALETTE.stole,
-        at: [0.085, (stoleTop + stoleBottom) / 2, (zTop + zBottom) / 2],
-        tilt,
-      },
-      {
-        geometry: stole(),
-        color: PALETTE.stole,
-        at: [-0.085, (stoleTop + stoleBottom) / 2, (zTop + zBottom) / 2],
-        tilt,
-      },
-    ];
+    const alb = toyMesh(albShell(ALB_GAP, 0), "white", [0, 0, 0]);
+    // 목에서 가슴 양옆으로 내려오는 녹색 영대 두 줄. 장백의 겉면을 따라 휨
+    const stoles = [STOLE_PHI.start, -STOLE_PHI.start - STOLE_PHI.length].map((start) =>
+      toyMesh(albShell(ALB_GAP + STOLE_GAP, STOLE_BOTTOM, start, STOLE_PHI.length), "green", [0, 0, 0]),
+    );
+    return [alb, ...stoles].map((mesh) => ({ mesh, bone: "torso" }));
   }
-  return [{ geometry: tube(0.3, 0.31, 0.27, 0.78), color: VEST_NAVY, at: [0, 0.465, -0.05] }];
-}
-
-export type VestmentView = { dispose: () => void };
-
-// 몸통 뼈에 붙여 걷기·숨쉬기 동작을 따라 움직이게 함
-export function wearVestment(torso: Object3D, kind: Vestment): VestmentView {
-  const holder = new Group();
-  holder.position.copy(torso.position).multiplyScalar(-1);
-  holder.scale.setScalar(1 / CHARACTER_SCALE);
-  const materials: MeshStandardMaterial[] = [];
-  const geometries: BufferGeometry[] = [];
-  for (const piece of piecesOf(kind)) {
-    const material = new MeshStandardMaterial({ color: pastelHex(piece.color), roughness: 1, metalness: 0 });
-    const mesh = new Mesh(piece.geometry, material);
-    mesh.position.set(...piece.at);
-    mesh.rotation.x = piece.tilt ?? 0;
-    holder.add(mesh);
-    materials.push(material);
-    geometries.push(piece.geometry);
-  }
-  torso.add(holder);
-  return {
-    dispose: () => {
-      holder.removeFromParent();
-      for (const geometry of geometries) geometry.dispose();
-      for (const material of materials) material.dispose();
-    },
-  };
+  // 독서자: 셔츠 위 남색 조끼. 어깨와 소매는 셔츠가 보임
+  const vest = toyMesh(new SphereGeometry(1, 20, 8, 0, Math.PI * 2, Math.PI * 0.3, Math.PI * 0.42), "blueDark", [
+    torso.center[0],
+    torso.center[1],
+    torso.center[2],
+  ]);
+  vest.scale.set(torso.radius[0] + VEST_GAP, torso.radius[1] + VEST_GAP, torso.radius[2] + VEST_GAP);
+  return [{ mesh: vest, bone: "torso" }];
 }

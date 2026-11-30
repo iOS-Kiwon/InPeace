@@ -381,7 +381,7 @@ export function eyeHeightOf(session: GameSession): number {
 
 export function gestureCameraOfSession(session: GameSession): GestureCamera | null {
   if (session.flow !== "GESTURE" || !session.lastSeat) return null;
-  return gestureCameraOf(WORLD[session.place], session.lastSeat);
+  return gestureCameraOf(session.lastSeat);
 }
 
 export function gestureOf(session: GameSession): GestureMotion | null {

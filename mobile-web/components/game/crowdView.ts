@@ -2,7 +2,6 @@ import { Group } from "three";
 import { lookOf } from "@/game/art/looks";
 import type { ActorPose, GestureMotion } from "@/game/massStaging";
 import { createCharacterView, type CharacterView } from "./characterView";
-import type { ModelLibrary } from "./modelLibrary";
 
 export type HandReach = NonNullable<ReturnType<CharacterView["handReach"]>> & { id: string };
 
@@ -14,7 +13,7 @@ export type CrowdView = {
   dispose: () => void;
 };
 
-export function createCrowdView(library: ModelLibrary): CrowdView {
+export function createCrowdView(): CrowdView {
   const group = new Group();
   const people = new Map<string, CharacterView>();
 
@@ -26,7 +25,7 @@ export function createCrowdView(library: ModelLibrary): CrowdView {
         present.add(pose.id);
         let person = people.get(pose.id);
         if (!person) {
-          person = createCharacterView(library, lookOf(pose.role, pose.id));
+          person = createCharacterView(lookOf(pose.role, pose.id));
           person.snapPose(pose.position, pose.facing);
           group.add(person.group);
           people.set(pose.id, person);

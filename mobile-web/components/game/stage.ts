@@ -60,7 +60,7 @@ export type Stage = {
   ) => void;
   // 그리기 부담 확인용. 직전 프레임의 그리기 호출 수, 삼각형 수, 최근 프레임 간격 평균, 만든 셰이더 수, GPU 자원 수
   stats: () => { calls: number; triangles: number; frameMs: number; programs: number; memory: { geometries: number; textures: number } };
-  // 동작 확인용. 손을 쓰는 사람마다 덧붙인 손과 짚을 곳의 월드 좌표. 내 캐릭터의 id는 "player"
+  // 동작 확인용. 손을 쓰는 사람마다 오른손과 짚을 곳의 월드 좌표. 내 캐릭터의 id는 "player"
   handReaches: () => HandReach[];
   onFrame: (callback: (deltaSeconds: number) => void) => void;
   // 화면 좌표는 브라우저 창 기준 CSS 픽셀
@@ -86,9 +86,9 @@ export function createStage(container: HTMLElement, library: ModelLibrary): Stag
   const camera = new PerspectiveCamera(FOLLOW_FOV_DEGREES, 1, 0.1, 300);
   const cameraRig = createCameraRig(camera);
 
-  const character = createCharacterView(library, PLAYER_LOOK);
+  const character = createCharacterView(PLAYER_LOOK);
   scene.add(character.group);
-  const crowd = createCrowdView(library);
+  const crowd = createCrowdView();
   scene.add(crowd.group);
   const subject: CameraSubject = {
     position: { x: 0, z: 0 },

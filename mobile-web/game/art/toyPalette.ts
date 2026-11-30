@@ -32,6 +32,18 @@ export const DETAIL_COLORS = Object.freeze({
   opening: 0x2b3550,
 });
 
-export const TOY_COLORS = Object.freeze({ ...BASE_COLORS, ...ACCENT_COLORS, ...DETAIL_COLORS });
+export const BODY_COLORS = Object.freeze({
+  skin: 0xd9a77f,
+  hairBlack: 0x2b2524,
+  hairBrown: 0x6e4630,
+  hairChestnut: 0x9a5b34,
+  hairGrey: 0x8f8a84,
+  eye: 0x1d1d22,
+  cheek: 0xff9a9a,
+  mouth: 0x8a3a3a,
+  shoe: 0x3a3d46,
+});
+
+export const TOY_COLORS = Object.freeze({ ...BASE_COLORS, ...ACCENT_COLORS, ...DETAIL_COLORS, ...BODY_COLORS });
 
 export type ToyColor = keyof typeof TOY_COLORS;

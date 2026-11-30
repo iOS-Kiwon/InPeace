@@ -1,19 +1,30 @@
 import { describe, expect, it } from "vitest";
 import { startMass, stepMass, type MassState } from "./massDirector";
-import { SCENES, type Station } from "./massScript";
+import { GESTURE_KEYFRAMES, SCENES, type Station } from "./massScript";
 import {
   READER_SEAT_ID,
   SANCTUARY_GAP,
   actorPoses,
   actorRoute,
   aisleSpotBeside,
+  GESTURE_FOV_DEGREES,
   gestureCameraOf,
   pewStandSpot,
   type ActorPose,
 } from "./massStaging";
 import { pathLength, samplePath } from "./pathfinder";
-import { HEAD_HEIGHT, HEAD_TOP, HEAD_WIDTH, SIT_SHIFT, seatedHeadTop } from "./bodyScale";
-import { SEATED_EYE_HEIGHT, STANDING_EYE_HEIGHT } from "./firstPersonView";
+import { elbowPole, solveArm } from "./armReach";
+import {
+  BODY_LANDMARKS,
+  HAND_RADIUS,
+  HEAD_HEIGHT,
+  HEAD_TOP,
+  HEAD_WIDTH,
+  RAISED_RIGHT_SHOULDER,
+  SIT_SHIFT,
+  seatedHeadTop,
+} from "./bodyScale";
+import { NARROWEST_ASPECT, SEATED_EYE_HEIGHT, STANDING_EYE_HEIGHT } from "./firstPersonView";
 import { BODY_RADIUS, WORLD, distance, isWalkable, rectOf, type Vec2 } from "./worldMap";
 
 const church = WORLD.CHURCH;
@@ -144,9 +155,9 @@ describe("자리 주변 위치", () => {
     }
   });
 
-  it("시연 카메라는 통로 위에 있고 내 캐릭터까지 신자 머리에 가리지 않음", () => {
+  it("시연 카메라는 갈 수 있는 바닥 위에 있고 내 캐릭터까지 신자 머리에 가리지 않음", () => {
     for (const seat of playerSeats) {
-      const camera = gestureCameraOf(church, seat);
+      const camera = gestureCameraOf(seat);
       expect(isWalkable(church, { x: camera.eye.x, z: camera.eye.z })).toBe(true);
       const a = { x: camera.eye.x, z: camera.eye.z };
       const b = { x: camera.target.x, z: camera.target.z };
@@ -162,6 +173,65 @@ describe("자리 주변 위치", () => {
         const closest = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
         expect(distance(closest, npc.position), `${seat.id} / ${npc.id}`).toBeGreaterThan(0.5);
       }
+    }
+  });
+});
+
+describe("시연 카메라 구도", () => {
+  // 시연 중 몸이 차지하는 범위(선 자세 기준, 앞 +z, 캐릭터 오른쪽 -x): 머리, 발, 쉬는 왼손, 짚는 동안의 오른팔 팔꿈치와 손
+  const reach = Object.values(GESTURE_KEYFRAMES)
+    .flat()
+    .flatMap(({ spot }) => {
+      const target = BODY_LANDMARKS[spot];
+      const { elbow, hand } = solveArm(RAISED_RIGHT_SHOULDER, target, elbowPole(target));
+      return [elbow, hand];
+    });
+  const body: Array<[number, number, number]> = [
+    [0, HEAD_TOP, 0],
+    [0.15, 0, 0.12],
+    [-0.15, 0, 0.12],
+    [0.3, 0.3, 0],
+    ...reach,
+  ];
+
+  // 세로 화면(가장 좁은 390x844)에서 화면 좌표 -1~1
+  function project(camera: ReturnType<typeof gestureCameraOf>, [x, y, z]: number[]) {
+    const f = [camera.target.x - camera.eye.x, camera.target.y - camera.eye.y, camera.target.z - camera.eye.z];
+    const fl = Math.hypot(...f);
+    const fwd = f.map((v) => v / fl);
+    const right = [-fwd[2], 0, fwd[0]].map((v, _, a) => v / Math.hypot(a[0], a[2]));
+    const up = [right[1] * fwd[2] - right[2] * fwd[1], right[2] * fwd[0] - right[0] * fwd[2], right[0] * fwd[1] - right[1] * fwd[0]];
+    const d = [x - camera.eye.x, y - camera.eye.y, z - camera.eye.z];
+    const depth = d[0] * fwd[0] + d[1] * fwd[1] + d[2] * fwd[2];
+    const half = Math.tan((GESTURE_FOV_DEGREES * Math.PI) / 360);
+    return {
+      x: (d[0] * right[0] + d[1] * right[1] + d[2] * right[2]) / depth / (half * NARROWEST_ASPECT),
+      y: (d[0] * up[0] + d[1] * up[1] + d[2] * up[2]) / depth / half,
+    };
+  }
+
+  it("팔을 든 몸 전체가 세로 화면 안에 들어오고, 몸이 화면 높이의 절반쯤을 차지함", () => {
+    for (const seat of playerSeats) {
+      const camera = gestureCameraOf(seat);
+      const stand = pewStandSpot(seat);
+      // 자리는 북쪽(-z)을 봄. 몸 기준 (x, z)를 월드로 돌리면 (-x, -z)
+      const points = body.map(([x, y, z]) => project(camera, [stand.x - x, y, stand.z - z]));
+      for (const point of points) {
+        expect(Math.abs(point.x), seat.id).toBeLessThan(0.85);
+        expect(Math.abs(point.y), seat.id).toBeLessThan(0.9);
+      }
+      const height = points[0].y - points[1].y;
+      expect(height / 2, seat.id).toBeGreaterThan(0.45);
+    }
+  });
+
+  it("손이 화면에서 지름 2% 이상으로 보임", () => {
+    for (const seat of playerSeats) {
+      const camera = gestureCameraOf(seat);
+      const stand = pewStandSpot(seat);
+      const distance = Math.hypot(camera.eye.x - stand.x, camera.eye.z - stand.z);
+      const handHeight = HAND_RADIUS / distance / Math.tan((GESTURE_FOV_DEGREES * Math.PI) / 360);
+      expect(handHeight, seat.id).toBeGreaterThan(0.02);
     }
   });
 });
