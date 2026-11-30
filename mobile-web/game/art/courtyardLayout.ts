@@ -498,6 +498,37 @@ export function courtyardDecor(map: PlaceMap): ToyPiece[] {
   return [...decor.flat(), ...outside(map)];
 }
 
+// 정면 뒤 하늘에 뜬 공을 뭉친 구름. [가운데 x, 높이, z, 크기]
+const CLOUDS: Array<[number, number, number, number]> = [
+  [-22, 15, -38, 1.3],
+  [-6, 19, -48, 1.6],
+  [14, 16, -40, 1.2],
+  [30, 13, -30, 1],
+  [-34, 11, -22, 0.9],
+];
+const CLOUD_PUFFS: Array<[number, number, number, number]> = [
+  // [x, y, z, 반지름]
+  [0, 0, 0, 2.2],
+  [-2.4, -0.5, 0.3, 1.6],
+  [2.5, -0.4, 0.2, 1.7],
+  [-1, 1.1, -0.2, 1.5],
+  [1.3, 0.9, 0.4, 1.4],
+];
+
+function clouds(): ToyPiece[] {
+  const part = maker({ group: null, role: "OUTSIDE", shadow: false });
+  return CLOUDS.flatMap(([cx, cy, cz, size]) =>
+    CLOUD_PUFFS.map(([x, y, z, radius]) =>
+      part.piece(
+        { shape: "BALL", radius: radius * size, scale: [1, 0.8, 0.8], segments: FAR_BALL_SEGMENTS },
+        "cloud",
+        [cx + x * size, cy + y * size, cz + z * size],
+        { finish: "MATTE", pickable: false },
+      ),
+    ),
+  );
+}
+
 function outside(map: PlaceMap): ToyPiece[] {
   const { floor } = map;
   const part = maker({ group: null, role: "OUTSIDE", shadow: true });
@@ -513,5 +544,5 @@ function outside(map: PlaceMap): ToyPiece[] {
       pieces.push(...toyTree(treeX, z, OUTSIDE_TREE.scale, null, "OUTSIDE"));
     }
   }
-  return pieces;
+  return [...pieces, ...clouds()];
 }

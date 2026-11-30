@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACCENT_COLORS, BASE_COLORS, BODY_COLORS, DETAIL_COLORS, TOY_COLORS, type ToyColor } from "./toyPalette";
+import { ACCENT_COLORS, BASE_COLORS, BODY_COLORS, DETAIL_COLORS, SKY_COLORS, TOY_COLORS, type ToyColor } from "./toyPalette";
 
 const channels = (hex: number) => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255].map((v) => v / 255);
 const lightness = (hex: number) => {
@@ -21,11 +21,26 @@ const hue = (hex: number) => {
 };
 
 describe("장난감 색표", () => {
-  it("바탕 색은 밝고 채도가 낮음", () => {
+  it("바탕 색은 밝되 눈부신 흰색은 아니고 채도가 낮음", () => {
     for (const [key, hex] of Object.entries(BASE_COLORS)) {
-      expect(lightness(hex), key).toBeGreaterThanOrEqual(0.85);
-      expect(chroma(hex), key).toBeLessThanOrEqual(0.06);
+      expect(lightness(hex), key).toBeGreaterThanOrEqual(0.72);
+      expect(lightness(hex), key).toBeLessThanOrEqual(0.92);
+      expect(chroma(hex), key).toBeLessThanOrEqual(0.08);
     }
+  });
+
+  it("바닥, 테두리, 벽 순서로 밝아지고 서로 구분될 만큼 차이 남", () => {
+    const { plaza, wallShade, white, pathStone } = BASE_COLORS;
+    expect(lightness(wallShade) - lightness(plaza)).toBeGreaterThanOrEqual(0.03);
+    expect(lightness(white) - lightness(wallShade)).toBeGreaterThanOrEqual(0.04);
+    expect(lightness(pathStone) - lightness(plaza)).toBeGreaterThanOrEqual(0.04);
+  });
+
+  it("하늘은 위가 지평선보다 진하고, 구름은 하늘보다 밝음", () => {
+    expect(lightness(SKY_COLORS.skyTop)).toBeLessThan(lightness(SKY_COLORS.skyHorizon));
+    expect(hue(SKY_COLORS.skyTop)).toBeGreaterThanOrEqual(190);
+    expect(hue(SKY_COLORS.skyTop)).toBeLessThanOrEqual(220);
+    expect(lightness(SKY_COLORS.cloud)).toBeGreaterThan(lightness(SKY_COLORS.skyHorizon));
   });
 
   it("포인트 색은 채도가 높음", () => {
@@ -56,7 +71,7 @@ describe("장난감 색표", () => {
   });
 
   it("한 키는 한 묶음에만 있고 TOY_COLORS에서 같은 값", () => {
-    const groups = [BASE_COLORS, ACCENT_COLORS, DETAIL_COLORS, BODY_COLORS];
+    const groups = [BASE_COLORS, SKY_COLORS, ACCENT_COLORS, DETAIL_COLORS, BODY_COLORS];
     const keys = groups.flatMap((group) => Object.keys(group));
     expect(new Set(keys).size).toBe(keys.length);
     expect(Object.keys(TOY_COLORS).sort()).toEqual([...keys].sort());
@@ -66,7 +81,7 @@ describe("장난감 색표", () => {
   });
 
   it("값을 바꿀 수 없음", () => {
-    for (const table of [TOY_COLORS, BASE_COLORS, ACCENT_COLORS, DETAIL_COLORS, BODY_COLORS]) {
+    for (const table of [TOY_COLORS, BASE_COLORS, SKY_COLORS, ACCENT_COLORS, DETAIL_COLORS, BODY_COLORS]) {
       expect(Object.isFrozen(table)).toBe(true);
     }
   });

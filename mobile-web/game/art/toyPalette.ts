@@ -1,11 +1,19 @@
+// 눈부시지 않게 한 단계 내린 따뜻한 회백색. 바닥은 진하게, 벽은 밝게, 테두리는 벽보다 조금 진하게 해 면이 구분됨
 export const BASE_COLORS = Object.freeze({
-  sky: 0xeef3f7,
-  ground: 0xf1f2f4,
-  plaza: 0xe6e7ea,
-  plazaTile: 0xdcdde1,
-  pathStone: 0xf4f4f6,
-  white: 0xf7f7f5,
-  wallShade: 0xeceae6,
+  sky: 0xdde8ef,
+  ground: 0xd3cfc7,
+  plaza: 0xc9c4bb,
+  plazaTile: 0xbfbab1,
+  pathStone: 0xe0dcd5,
+  white: 0xebe7e0,
+  wallShade: 0xd6d0c6,
+});
+
+// 앞마당 하늘. 위는 진하고 지평선 쪽은 옅음
+export const SKY_COLORS = Object.freeze({
+  skyTop: 0x6fa8dc,
+  skyHorizon: 0xcfe4f2,
+  cloud: 0xfbfbfa,
 });
 
 export const ACCENT_COLORS = Object.freeze({
@@ -44,6 +52,6 @@ export const BODY_COLORS = Object.freeze({
   shoe: 0x3a3d46,
 });
 
-export const TOY_COLORS = Object.freeze({ ...BASE_COLORS, ...ACCENT_COLORS, ...DETAIL_COLORS, ...BODY_COLORS });
+export const TOY_COLORS = Object.freeze({ ...BASE_COLORS, ...SKY_COLORS, ...ACCENT_COLORS, ...DETAIL_COLORS, ...BODY_COLORS });
 
 export type ToyColor = keyof typeof TOY_COLORS;

@@ -27,8 +27,8 @@ type Mood = {
 };
 
 const MOODS: Record<LightMood, Mood> = {
-  OUTDOOR: { environment: 0.55, fill: 0.55, sun: 2.1, bounce: 0, from: [-7, 22, 9], reach: 17 },
-  INDOOR: { environment: 0.65, fill: 0.6, sun: 1.6, bounce: 1.6, from: [6, 20, 4], reach: 14 },
+  OUTDOOR: { environment: 0.45, fill: 0.45, sun: 1.7, bounce: 0, from: [-7, 22, 9], reach: 17 },
+  INDOOR: { environment: 0.5, fill: 0.45, sun: 1.15, bounce: 1.2, from: [6, 20, 4], reach: 14 },
 };
 
 const LIGHT_COLOR = 0xffffff;

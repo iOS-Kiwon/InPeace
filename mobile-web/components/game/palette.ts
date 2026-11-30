@@ -1,4 +1,4 @@
-export { ACCENT_COLORS, BASE_COLORS, BODY_COLORS, DETAIL_COLORS, TOY_COLORS, type ToyColor } from "@/game/art/toyPalette";
+export { ACCENT_COLORS, BASE_COLORS, BODY_COLORS, DETAIL_COLORS, SKY_COLORS, TOY_COLORS, type ToyColor } from "@/game/art/toyPalette";
 
 export const PALETTE = {
   sky: 0xbfe3f2,
