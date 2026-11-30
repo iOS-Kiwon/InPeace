@@ -24,11 +24,9 @@ export const BONE_NAMES = [
   "body",
   "torso",
   "head",
-  "upperArmR",
-  "foreArmR",
+  "armR",
   "handR",
-  "upperArmL",
-  "foreArmL",
+  "armL",
   "handL",
   "thighR",
   "shinR",
@@ -41,7 +39,7 @@ export const BONE_NAMES = [
 ] as const;
 export type BoneName = (typeof BONE_NAMES)[number];
 
-// 팔다리 뼈는 기본 자세에서 아래(-y)로 뻗음. 팔 뼈는 몸 뼈 바로 아래에 두고 매 프레임 자리와 방향을 정함
+// 팔다리 뼈는 기본 자세에서 아래(-y)로 뻗음. 팔 뼈는 몸 뼈 바로 아래에 두고 매 프레임 자리와 방향을 정하며, 손 뼈는 팔 끝에 붙어 함께 돎
 export const LIMB_AXIS = new Vector3(0, -1, 0);
 
 export type ToyCharacter = {
@@ -55,17 +53,15 @@ export type ToyCharacter = {
 type Piece = { mesh: Mesh; bone: BoneName; pull?: boolean };
 
 // 어깨를 들 때 쉬는 어깨 둘레의 몸통과 덧입은 옷을 함께 끌어 팔이 몸통에서 떨어져 보이지 않게 함
-// 앞으로 옮기는 몫은 앞면으로 갈수록 줄여 몸통을 짚는 자리를 지키고, 줄이는 폭은 넓게 잡아 끌린 면이 앞면을 넘어 접히지 않게 함
-const SHOULDER_PULL = { radius: 0.13, frontFrom: -0.06, frontTo: 0.14 };
+// 앞으로 옮기는 몫은 앞면으로 갈수록 줄여 가슴 앞면이 함께 끌려 나오지 않게 하고, 줄이는 폭은 넓게 잡아 끌린 면이 접히지 않게 함
+const SHOULDER_PULL = { radius: 0.13, frontFrom: -0.2, frontTo: 0.3 };
 
-const { head, neck, torso, hips, leg, shoe, arm, hand, face } = TOY_BODY;
+const { head, neck, torso, hips, leg, shoe, arm, face } = TOY_BODY;
 // 체형별 엉덩이·다리·팔 굵기 배율. 짚는 곳이 있는 몸통과 머리는 바꾸지 않음
 const BUILD: Record<Build, { hips: number; leg: number; arm: number }> = {
   SLIM: { hips: 1, leg: 1, arm: 1 },
   STOUT: { hips: 1.1, leg: 1.12, arm: 1.08 },
 };
-const SHOULDER_BALL = 1.12;
-const ELBOW_BALL = 1.1;
 // 얼굴 점은 반쯤 묻어 겉면에 붙어 보이게 함
 const FACE_SINK = 0.5;
 // 사람 가까이 오는 시연·1인칭에서도 각지지 않게
@@ -75,7 +71,7 @@ const SEGMENTS = {
   shoe: [14, 10],
   hand: [16, 12],
   dot: [8, 5],
-  joint: [16, 12],
+  bun: [16, 12],
   limb: [4, 16],
 } as const satisfies Record<string, [number, number]>;
 // 팔을 들거나 앉아도 화면 밖으로 잘리지 않을 만큼 넉넉한 경계
@@ -122,14 +118,12 @@ function hairPieces(look: Look): Mesh[] {
     back.scale.set(...radius);
     pieces.push(back);
   }
-  if (style.bun) pieces.push(ball(look.hairColor, style.bun.radius, style.bun.at, { segments: [...SEGMENTS.joint] }));
+  if (style.bun) pieces.push(ball(look.hairColor, style.bun.radius, style.bun.at, { segments: [...SEGMENTS.bun] }));
   return pieces;
 }
 
 function piecesOf(look: Look): Piece[] {
   const build = BUILD[look.build];
-  const sleeve = look.shirt;
-  const forearm: ToyColor = look.vestment ? look.shirt : "skin";
   const pieces: Piece[] = [
     { mesh: ellipsoid(look.shirt, torso.center, torso.radius, SEGMENTS.body), bone: "torso", pull: true },
     {
@@ -154,30 +148,14 @@ function piecesOf(look: Look): Piece[] {
 
   for (const [side, suffix] of [[1, "L"], [-1, "R"]] as const) {
     const shoulder = mirror(arm.shoulder, side);
-    const elbow: Triple = [shoulder[0], shoulder[1] - arm.upper, shoulder[2]];
-    const wrist: Triple = [elbow[0], elbow[1] - arm.fore, elbow[2]];
-    const upperRadius = arm.upperRadius * build.arm;
-    const foreRadius = arm.foreRadius * build.arm;
     pieces.push(
+      // 어깨에서 손 가운데까지 곧은 막대 하나. 아래 끝은 손 공 안에 묻힘
       {
-        mesh: ball(sleeve, upperRadius * SHOULDER_BALL, shoulder, { segments: [...SEGMENTS.joint] }),
-        bone: `upperArm${suffix}`,
+        mesh: capsule(look.shirt, arm.radius * build.arm, arm.length, [shoulder[0], shoulder[1] - arm.length / 2, shoulder[2]], { segments: [...SEGMENTS.limb] }),
+        bone: `arm${suffix}`,
       },
       {
-        mesh: capsule(sleeve, upperRadius, arm.upper - upperRadius, [shoulder[0], shoulder[1] - arm.upper / 2, shoulder[2]], { segments: [...SEGMENTS.limb] }),
-        bone: `upperArm${suffix}`,
-      },
-      // 위팔과 아래팔 캡슐 끝이 겹치는 이음새를 덮는 소매 끝 공
-      {
-        mesh: ball(sleeve, upperRadius * ELBOW_BALL, elbow, { segments: [...SEGMENTS.joint] }),
-        bone: `upperArm${suffix}`,
-      },
-      {
-        mesh: capsule(forearm, foreRadius, arm.fore - foreRadius, [elbow[0], elbow[1] - arm.fore / 2, elbow[2]], { segments: [...SEGMENTS.limb] }),
-        bone: `foreArm${suffix}`,
-      },
-      {
-        mesh: ball("skin", HAND_RADIUS, [wrist[0], wrist[1] - hand.offset, wrist[2]], { segments: [...SEGMENTS.hand] }),
+        mesh: ball("skin", HAND_RADIUS, [shoulder[0], shoulder[1] - arm.length, shoulder[2]], { segments: [...SEGMENTS.hand] }),
         bone: `hand${suffix}`,
       },
     );
@@ -274,11 +252,10 @@ function restBones(): Record<BoneName, Bone> {
   place("head", neck);
   for (const [side, suffix] of [[1, "L"], [-1, "R"]] as const) {
     const shoulder = mirror(arm.shoulder, side);
-    place(`upperArm${suffix}`, shoulder);
+    place(`arm${suffix}`, shoulder);
+    place(`hand${suffix}`, [0, -arm.length, 0], bones[`arm${suffix}`]);
     place(`shoulder${suffix}`, [0, 0, 0]);
     place(`shoulderLift${suffix}`, [0, 0, 0]);
-    place(`foreArm${suffix}`, [shoulder[0], shoulder[1] - arm.upper, shoulder[2]]);
-    place(`hand${suffix}`, [shoulder[0], shoulder[1] - arm.upper - arm.fore - hand.offset, shoulder[2]]);
     const hip = mirror(leg.hip, side);
     place(`thigh${suffix}`, hip);
     place(`shin${suffix}`, [0, -leg.thigh, 0], bones[`thigh${suffix}`]);

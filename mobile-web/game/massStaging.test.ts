@@ -13,14 +13,13 @@ import {
   type ActorPose,
 } from "./massStaging";
 import { pathLength, samplePath } from "./pathfinder";
-import { elbowPole, solveArm } from "./armReach";
+import { aimArm, type Vec3 } from "./armReach";
 import {
-  BODY_LANDMARKS,
+  ARM_LENGTH,
   HAND_RADIUS,
   HEAD_HEIGHT,
   HEAD_TOP,
   HEAD_WIDTH,
-  RAISED_RIGHT_SHOULDER,
   SIT_SHIFT,
   seatedHeadTop,
 } from "./bodyScale";
@@ -178,13 +177,14 @@ describe("자리 주변 위치", () => {
 });
 
 describe("시연 카메라 구도", () => {
-  // 시연 중 몸이 차지하는 범위(선 자세 기준, 앞 +z, 캐릭터 오른쪽 -x): 머리, 발, 쉬는 왼손, 짚는 동안의 오른팔 팔꿈치와 손
+  // 시연 중 몸이 차지하는 범위(선 자세 기준, 앞 +z, 캐릭터 오른쪽 -x): 머리, 발, 쉬는 왼손, 짚는 동안의 오른쪽 어깨와 손
   const reach = Object.values(GESTURE_KEYFRAMES)
     .flat()
     .flatMap(({ spot }) => {
-      const target = BODY_LANDMARKS[spot];
-      const { elbow, hand } = solveArm(RAISED_RIGHT_SHOULDER, target, elbowPole(target));
-      return [elbow, hand];
+      const shoulder: Vec3 = [0, 0, 0];
+      const direction: Vec3 = [0, 0, 0];
+      aimArm(spot, shoulder, direction);
+      return [shoulder, shoulder.map((v, i) => v + direction[i] * ARM_LENGTH) as Vec3];
     });
   const body: Array<[number, number, number]> = [
     [0, HEAD_TOP, 0],

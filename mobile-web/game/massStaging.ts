@@ -244,7 +244,7 @@ export function gestureMotionOf(state: MassState | null): GestureMotion | null {
 }
 
 export const GESTURE_FOV_DEGREES = 50;
-// 오른팔 팔꿈치가 몸 오른쪽으로 나오므로 카메라가 몸 가운데보다 조금 오른쪽을 봄
+// 오른팔이 몸 오른쪽으로 나오므로 카메라가 몸 가운데보다 조금 오른쪽을 봄
 const GESTURE_AIM_RIGHT = 0.1;
 const GESTURE_DISTANCE = 2.2;
 const GESTURE_LEFT = 0.6;

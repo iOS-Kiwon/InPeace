@@ -1,14 +1,8 @@
 import { Group, Vector3, type Bone } from "three";
 import type { Look } from "@/game/art/looks";
 import { TOY_BODY } from "@/game/art/toyBody";
-import { elbowPole, handPath, solveArm, type ArmPose, type Vec3 } from "@/game/armReach";
-import {
-  BODY_LANDMARKS,
-  RAISED_RIGHT_SHOULDER,
-  RIGHT_SHOULDER_JOINT,
-  SEAT_SURFACE_HEIGHT,
-  SIT_SHIFT,
-} from "@/game/bodyScale";
+import { gestureArm, swingArm, type Vec3 } from "@/game/armReach";
+import { ARM_LENGTH, BODY_LANDMARKS, RIGHT_SHOULDER_JOINT, SEAT_SURFACE_HEIGHT, SIT_SHIFT } from "@/game/bodyScale";
 import { handAt } from "@/game/massScript";
 import type { GestureMotion } from "@/game/massStaging";
 import type { Gait } from "@/game/session";
@@ -39,8 +33,8 @@ const GESTURE_FADE_SECONDS = 0.35;
 // 걸음 한 번(왼발·오른발)의 빠르기와 크기. 짧은 다리로 걷기·뛰기 속도를 내려면 잰걸음이어야 발이 덜 미끄러져 보임
 const STRIDE: Record<Gait, { hz: number; swing: number; knee: number; bounce: number; arm: number; lean: number }> = {
   IDLE: { hz: 0, swing: 0, knee: 0, bounce: 0, arm: 0, lean: 0 },
-  WALK: { hz: 2.9, swing: 0.55, knee: 0.5, bounce: 0.035, arm: 0.12, lean: 0.04 },
-  RUN: { hz: 4, swing: 0.85, knee: 0.9, bounce: 0.06, arm: 0.2, lean: 0.14 },
+  WALK: { hz: 2.9, swing: 0.55, knee: 0.5, bounce: 0.035, arm: 0.45, lean: 0.04 },
+  RUN: { hz: 4, swing: 0.85, knee: 0.9, bounce: 0.06, arm: 0.7, lean: 0.14 },
 };
 const BREATH = { hz: 0.35, scale: 0.012, head: 0.005 };
 const SHADOW_RADIUS = 0.3;
@@ -48,13 +42,8 @@ const SHADOW_STRENGTH = 0.3;
 
 const { arm, neck } = TOY_BODY;
 const LEFT_SHOULDER_JOINT: Vec3 = [-RIGHT_SHOULDER_JOINT[0], RIGHT_SHOULDER_JOINT[1], RIGHT_SHOULDER_JOINT[2]];
-// 손이 쉬는 자리(오른손. 왼손은 x를 뒤집음). 선 자세는 몸 옆으로 살짝 벌림, 앉은 자세는 무릎 위
-const HAND_HANGING: Vec3 = [-0.25, 0.22, 0.03];
-const HAND_ON_LAP: Vec3 = [-0.12, 0.48, 0.2];
-// 시연하는 동안 쓰지 않는 왼손은 몸 옆에 붙여 오른팔 동작을 가리지 않게 함
-const LEFT_HAND_DURING_GESTURE: Vec3 = [0.25, 0.28, 0.02];
-// 쉬는 팔은 팔꿈치를 바깥·뒤로 굽힘
-const RESTING_POLE: Vec3 = [-0.7, 0, -1];
+// 앉은 자세에서 오른손이 쉬는 무릎 위 자리. 왼손은 x를 뒤집음
+const HAND_ON_LAP: Vec3 = [-0.17, 0.46, 0.3];
 
 const yawOf = (facing: Vec2) => Math.atan2(facing.x, facing.z);
 const smoothstep = (t: number) => {
@@ -84,42 +73,49 @@ function copy(out: Vec3, source: Vec3): Vec3 {
   return out;
 }
 
-const mirrored = (out: Vec3, [x, y, z]: Vec3): Vec3 => {
-  out[0] = -x;
-  out[1] = y;
-  out[2] = z;
-  return out;
-};
-
-type ArmBones = { shoulder: Bone; lift: Bone; upper: Bone; fore: Bone; hand: Bone };
+type ArmBones = { shoulder: Bone; lift: Bone; arm: Bone };
 
 // 매 프레임 쓰는 계산 칸. 프레임마다 새 객체를 만들지 않음
 const work = {
   shoulder: [0, 0, 0] as Vec3,
-  target: [0, 0, 0] as Vec3,
+  gestureShoulder: [0, 0, 0] as Vec3,
   idle: [0, 0, 0] as Vec3,
-  pole: [0, 0, 0] as Vec3,
-  gesturePole: [0, 0, 0] as Vec3,
-  from: [0, 0, 0] as Vec3,
-  to: [0, 0, 0] as Vec3,
-  side: [0, 0, 0] as Vec3,
-  arm: { elbow: [0, 0, 0], hand: [0, 0, 0] } as ArmPose,
+  lap: [0, 0, 0] as Vec3,
+  aim: [0, 0, 0] as Vec3,
+  direction: [0, 0, 0] as Vec3,
+  spot: [0, 0, 0] as Vec3,
+  hand: [0, 0, 0] as Vec3,
   a: new Vector3(),
-  b: new Vector3(),
 };
 
-// 팔 뼈 세 개를 어깨·팔꿈치·손 자리에 놓고, 어깨 둘레 몸통을 쉬는 어깨(rest)에서 옮긴 만큼 끌고 감. 몸 뼈 기준
+function normalize(out: Vec3): Vec3 {
+  const length = Math.hypot(out[0], out[1], out[2]) || 1;
+  out[0] /= length;
+  out[1] /= length;
+  out[2] /= length;
+  return out;
+}
+
+// 쉬는 팔 방향. side는 캐릭터 왼쪽 1, 오른쪽 -1. 선 자세는 몸 옆으로 벌려 내리고 swing만큼 앞뒤로 흔듦, 앉으면 무릎 위로
+function idleDirection(out: Vec3, side: number, swing: number, sit: number, shoulder: Vec3): Vec3 {
+  const { lap } = work;
+  out[0] = side * Math.sin(arm.spread);
+  out[1] = -Math.cos(arm.spread) * Math.cos(swing);
+  out[2] = Math.cos(arm.spread) * Math.sin(swing);
+  lap[0] = HAND_ON_LAP[0] * -side - shoulder[0];
+  lap[1] = HAND_ON_LAP[1] - shoulder[1];
+  lap[2] = HAND_ON_LAP[2] - shoulder[2];
+  normalize(lap);
+  return normalize(mix(out, out, lap, sit));
+}
+
+// 팔 뼈를 어깨 자리에 두고 direction으로 돌림. 어깨 둘레 몸통은 쉬는 어깨(rest)에서 옮긴 만큼 끌고 감. 몸 뼈 기준
 // lift는 앞뒤로는 옮기지 않는 몫
-function placeArm(bones: ArmBones, rest: Vec3, shoulder: Vec3, pose: ArmPose): void {
-  const { a, b } = work;
+function placeArm(bones: ArmBones, rest: Vec3, shoulder: Vec3, direction: Vec3): void {
   bones.shoulder.position.set(shoulder[0] - rest[0], shoulder[1] - rest[1], shoulder[2] - rest[2]);
   bones.lift.position.set(shoulder[0] - rest[0], shoulder[1] - rest[1], 0);
-  bones.upper.position.set(...shoulder);
-  bones.upper.quaternion.setFromUnitVectors(LIMB_AXIS, a.set(...pose.elbow).sub(b.set(...shoulder)).normalize());
-  bones.fore.position.set(...pose.elbow);
-  bones.fore.quaternion.setFromUnitVectors(LIMB_AXIS, a.set(...pose.hand).sub(b.set(...pose.elbow)).normalize());
-  bones.hand.position.set(...pose.hand);
-  bones.hand.quaternion.copy(bones.fore.quaternion);
+  bones.arm.position.set(...shoulder);
+  bones.arm.quaternion.setFromUnitVectors(LIMB_AXIS, work.a.set(...direction));
 }
 
 export function createCharacterView(look: Look): CharacterView {
@@ -127,8 +123,8 @@ export function createCharacterView(look: Look): CharacterView {
   const toy = createToyCharacter(look);
   group.add(toy.root);
   const bone = (name: BoneName) => toy.bones[name];
-  const right: ArmBones = { shoulder: bone("shoulderR"), lift: bone("shoulderLiftR"), upper: bone("upperArmR"), fore: bone("foreArmR"), hand: bone("handR") };
-  const left: ArmBones = { shoulder: bone("shoulderL"), lift: bone("shoulderLiftL"), upper: bone("upperArmL"), fore: bone("foreArmL"), hand: bone("handL") };
+  const right: ArmBones = { shoulder: bone("shoulderR"), lift: bone("shoulderLiftR"), arm: bone("armR") };
+  const left: ArmBones = { shoulder: bone("shoulderL"), lift: bone("shoulderLiftL"), arm: bone("armL") };
   const legs = [
     { thigh: bone("thighL"), shin: bone("shinL"), phase: 0 },
     { thigh: bone("thighR"), shin: bone("shinR"), phase: Math.PI },
@@ -184,40 +180,36 @@ export function createCharacterView(look: Look): CharacterView {
   };
 
   const animateArms = () => {
-    const { shoulder, target, idle, pole, from, to, side } = work;
-    const armSwing = Math.sin(stridePhase) * stride("arm") * (1 - sitAmount);
-    mix(idle, HAND_HANGING, HAND_ON_LAP, sitAmount);
+    const { shoulder, gestureShoulder, idle, direction, spot, hand } = work;
+    const swing = Math.sin(stridePhase) * stride("arm") * (1 - sitAmount);
 
-    // 왼팔
-    mirrored(target, idle);
-    target[2] += armSwing;
-    mix(target, target, LEFT_HAND_DURING_GESTURE, gestureWeight * (1 - sitAmount));
-    mirrored(pole, RESTING_POLE);
-    solveArm(LEFT_SHOULDER_JOINT, target, pole, arm.upper, undefined, work.arm);
-    placeArm(left, LEFT_SHOULDER_JOINT, LEFT_SHOULDER_JOINT, work.arm);
+    // 왼팔. 시연 중에는 흔들지 않음
+    idleDirection(direction, 1, swing * (1 - gestureWeight), sitAmount, LEFT_SHOULDER_JOINT);
+    placeArm(left, LEFT_SHOULDER_JOINT, LEFT_SHOULDER_JOINT, direction);
 
-    // 오른팔. 시연 중에는 어깨를 으쓱하고 짚는 곳을 따라감
-    idle[2] -= armSwing;
-    mix(shoulder, RIGHT_SHOULDER_JOINT, RAISED_RIGHT_SHOULDER, gestureWeight);
+    // 오른팔. 시연 중에는 어깨를 앞위로 옮기고 짚는 곳 앞으로 손을 가져감
+    idleDirection(idle, -1, -swing, sitAmount, RIGHT_SHOULDER_JOINT);
     if (gestureWeight > 0) {
       const motion = gesture ? handAt(gesture.kind, gesture.seconds) : null;
-      copy(from, BODY_LANDMARKS[motion?.from ?? "REST"]);
-      copy(to, BODY_LANDMARKS[motion?.to ?? "REST"]);
-      handPath(from, to, smoothstep(motion?.blend ?? 0), side);
-      mix(target, idle, side, gestureWeight);
-      mix(pole, RESTING_POLE, elbowPole(side, work.gesturePole), gestureWeight);
+      const fromSpot = motion?.from ?? "REST";
+      const toSpot = motion?.to ?? "REST";
+      const blend = smoothstep(motion?.blend ?? 0);
+      gestureArm(fromSpot, toSpot, blend, gestureShoulder, direction);
+      mix(spot, BODY_LANDMARKS[fromSpot], BODY_LANDMARKS[toSpot], blend);
+      swingArm(idle, copy(work.aim, direction), gestureWeight, direction);
+      mix(shoulder, RIGHT_SHOULDER_JOINT, gestureShoulder, gestureWeight);
     } else {
-      copy(target, idle);
-      copy(pole, RESTING_POLE);
+      copy(direction, idle);
+      copy(shoulder, RIGHT_SHOULDER_JOINT);
     }
-    solveArm(shoulder, target, pole, arm.upper, undefined, work.arm);
-    placeArm(right, RIGHT_SHOULDER_JOINT, shoulder, work.arm);
+    placeArm(right, RIGHT_SHOULDER_JOINT, shoulder, direction);
 
     reachShown = gestureWeight > 0;
     if (reachShown) {
       toy.root.updateMatrixWorld(true);
-      toWorld(work.arm.hand, reading.hand);
-      toWorld(side, reading.spot);
+      for (let k = 0; k < 3; k++) hand[k] = shoulder[k] + direction[k] * ARM_LENGTH;
+      toWorld(hand, reading.hand);
+      toWorld(spot, reading.spot);
       reading.weight = gestureWeight;
     }
   };

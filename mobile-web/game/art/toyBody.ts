@@ -13,17 +13,17 @@ export const TOY_BODY = {
   leg: { hip: [0.085, 0.36, 0] as Triple, thigh: 0.15, shin: 0.14, radius: 0.066 },
   shoe: { radius: [0.072, 0.048, 0.1] as Triple, forward: 0.03 },
   arm: {
-    // 몸통 겉면 안쪽. 어깨 공이 몸통 윤곽 밖으로 따로 튀어나오지 않음
-    shoulder: [0.135, 0.61, 0] as Triple,
-    // 손을 머리까지 올릴 때 어깨를 이만큼 으쓱해 팔이 짧은 몸으로도 이마에 닿게 함
-    raisedShoulder: [0.17, 0.71, 0.14] as Triple,
-    upper: 0.26,
-    fore: 0.2,
-    upperRadius: 0.054,
-    foreRadius: 0.05,
+    // 몸통 옆면 바로 안쪽. 팔 위 끝이 몸통 윤곽 밖으로 혹처럼 튀어나오지 않음
+    shoulder: [0.15, 0.6, 0] as Triple,
+    // 손을 얼굴까지 올릴 때 어깨를 이만큼 앞위로 옮겨 곧은 팔이 얼굴을 뚫지 않고 이마 앞에 닿게 함
+    raisedShoulder: [0.2, 0.71, 0.18] as Triple,
+    // 어깨에서 손 가운데까지
+    length: 0.34,
+    radius: 0.045,
+    // 가만히 설 때 몸 옆으로 벌어지는 각도(rad)
+    spread: 0.36,
   },
-  // 손은 공 하나. 가운데는 아래팔 끝에서 offset만큼 더 나감
-  hand: { radius: 0.052, offset: 0.06 },
+  hand: { radius: 0.052 },
   face: {
     eye: { x: 0.085, y: 0.89, radius: [0.026, 0.034, 0.014] as Triple },
     mouth: { y: 0.815, radius: [0.03, 0.012, 0.01] as Triple },
