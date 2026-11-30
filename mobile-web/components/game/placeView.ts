@@ -6,7 +6,7 @@ import {
   type Material,
   type Object3D,
 } from "three";
-import { COURTYARD_ART_KINDS, courtyardDecor, propArt } from "@/game/art/courtyardLayout";
+import { courtyardDecor, courtyardGround, propArt } from "@/game/art/courtyardLayout";
 import { CHARACTER_HEIGHT, SEAT_SURFACE_HEIGHT } from "@/game/bodyScale";
 import {
   rectOf,
@@ -16,11 +16,11 @@ import {
   type PropKind,
   type Rect,
 } from "@/game/worldMap";
-import { buildArt } from "./courtyardArt";
+import { buildCourtyardArt } from "./courtyardArt";
 import { receiveShadows } from "./lighting";
-import type { ModelLibrary } from "./modelLibrary";
-import { PALETTE } from "./palette";
+import { PALETTE, TOY_COLORS } from "./palette";
 import { createShapeKit, type ShapeKit } from "./shapeKit";
+import { disposeGeometries } from "./toyKit";
 
 export type PlaceView = {
   group: Group;
@@ -111,16 +111,9 @@ function slab(
     : kit.box(color, [depth, height, to - from], [across, y, middle]);
 }
 
-function buildGround(kit: ShapeKit, map: PlaceMap, group: Group) {
+function buildFloor(kit: ShapeKit, map: PlaceMap, group: Group) {
   const floor = span(map.floor);
-  if (map.walled) {
-    group.add(kit.box(PALETTE.churchFloor, [floor.x, 0.1, floor.z], [floor.cx, -0.05, floor.cz]));
-    return;
-  }
-  group.add(
-    kit.box(PALETTE.grassOutside, [200, 0.1, 200], [floor.cx, -0.1, floor.cz]),
-    kit.box(PALETTE.grass, [floor.x, 0.1, floor.z], [floor.cx, -0.05, floor.cz]),
-  );
+  group.add(kit.box(PALETTE.churchFloor, [floor.x, 0.1, floor.z], [floor.cx, -0.05, floor.cz]));
 }
 
 // 아래만 보이는 판이라 위에서 내려다보는 3인칭에서는 보이지 않고 앉아서 올려다볼 때만 보임
@@ -156,13 +149,12 @@ function buildWalls(kit: ShapeKit, map: PlaceMap, group: Group) {
   }
 }
 
-// framed면 문틀과 문짝은 소품 그림이 그림
-function buildDoor(kit: ShapeKit, map: PlaceMap, door: Door, group: Group, framed: boolean) {
+function buildDoor(kit: ShapeKit, map: PlaceMap, door: Door, group: Group) {
   const area = span(door.area);
   group.add(kit.box(PALETTE.doorMat, [area.x, 0.04, area.z], [area.cx, 0.02, area.cz]));
 
   const at = doorSide(map, door);
-  if (!at || (framed && !at.onWall)) return;
+  if (!at) return;
   const edge = edgeOf(door.area, at.side);
   const [from, to] = alongOf(door.area, at.side);
   const post = 0.25;
@@ -250,41 +242,44 @@ const PROP_BUILDERS: Partial<Record<PropKind, PropBuilder>> = {
   },
 };
 
-export function createPlaceView(map: PlaceMap, library: ModelLibrary): PlaceView {
+export function createPlaceView(map: PlaceMap): PlaceView {
   const kit = createShapeKit();
   const group = new Group();
-  const usesArt = !map.walled;
+  const meshesOf = new Map<string, Mesh[]>();
+  const tall = new Set(map.props.filter((prop) => prop.height >= SEE_THROUGH_MIN_HEIGHT).map((prop) => prop.id));
+  let art: Group | null = null;
 
-  buildGround(kit, map, group);
   if (map.walled) {
+    buildFloor(kit, map, group);
     buildWalls(kit, map, group);
     buildCeiling(kit, map, group);
-  }
-  for (const door of map.doors) buildDoor(kit, map, door, group, usesArt);
-  const artOf = usesArt
-    ? buildArt([...map.props.flatMap((prop) => propArt(prop)), ...courtyardDecor(map)], library, kit)
-    : new Map<string, Group>();
-
-  const meshesOf = new Map<string, Mesh[]>();
-  for (const prop of map.props) {
-    const parts: Object3D[] =
-      usesArt && COURTYARD_ART_KINDS.includes(prop.kind)
-        ? [artOf.get(prop.id)!]
-        : (PROP_BUILDERS[prop.kind]?.(kit, prop, map) ?? []);
-    const meshes: Mesh[] = [];
-    for (const part of parts) {
-      part.userData.propId = prop.id;
-      part.traverse((node) => {
-        if (node instanceof Mesh) meshes.push(node);
-      });
+    for (const door of map.doors) buildDoor(kit, map, door, group);
+    for (const prop of map.props) {
+      const parts = PROP_BUILDERS[prop.kind]?.(kit, prop, map) ?? [];
+      for (const part of parts) part.userData.propId = prop.id;
+      group.add(...parts);
     }
-    if (prop.height >= SEE_THROUGH_MIN_HEIGHT) meshesOf.set(prop.id, meshes);
-    group.add(...parts);
+  } else {
+    art = buildCourtyardArt([
+      ...courtyardGround(map),
+      ...map.props.flatMap((prop) => propArt(map, prop)),
+      ...courtyardDecor(map),
+    ]);
+    group.add(art);
   }
-  for (const art of artOf.values()) if (!art.parent) group.add(art);
+  // 합친 뒤의 메시에서 모아야 비치기와 가림 검사가 실제로 그리는 메시를 대상으로 함
+  group.traverse((node) => {
+    const propId = node.userData.propId;
+    if (typeof propId !== "string" || !tall.has(propId)) return;
+    const meshes = meshesOf.get(propId) ?? [];
+    node.traverse((inner) => {
+      if (inner instanceof Mesh) meshes.push(inner);
+    });
+    meshesOf.set(propId, meshes);
+  });
   receiveShadows(group);
 
-  // 모델 재질은 라이브러리가 여러 장소에서 나눠 쓰므로 고치지 않고 비친 사본을 만듦
+  // 장난감 재질은 무대 전체가 나눠 쓰므로 고치지 않고 비친 사본을 만듦. 사본만 이 장소가 해제
   const fadedOf = new Map<Material, Material>();
   const faded = (solid: Material) => {
     let copy = fadedOf.get(solid);
@@ -314,7 +309,7 @@ export function createPlaceView(map: PlaceMap, library: ModelLibrary): PlaceView
 
   return {
     group,
-    background: map.walled ? PALETTE.churchBackdrop : PALETTE.sky,
+    background: map.walled ? TOY_COLORS.ground : TOY_COLORS.sky,
     setSeeThrough,
     seeThroughCandidates: [...meshesOf.values()].flat(),
     prewarm: (compile) => {
@@ -325,6 +320,7 @@ export function createPlaceView(map: PlaceMap, library: ModelLibrary): PlaceView
     },
     dispose: () => {
       group.removeFromParent();
+      if (art) disposeGeometries(art);
       kit.dispose();
     },
   };

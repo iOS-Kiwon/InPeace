@@ -23,7 +23,7 @@ import { createCameraRig, type CameraSubject } from "./cameraRig";
 import { PLAYER_LOOK } from "@/game/art/looks";
 import { createCharacterView } from "./characterView";
 import { createCrowdView, type HandReach } from "./crowdView";
-import { applyLighting } from "./lighting";
+import { createLighting } from "./lighting";
 import type { ModelLibrary } from "./modelLibrary";
 import { PALETTE } from "./palette";
 import { createPlaceView, type PlaceView } from "./placeView";
@@ -113,8 +113,8 @@ export function createStage(container: HTMLElement, library: ModelLibrary): Stag
   marker.visible = false;
   scene.add(marker);
 
+  const lighting = createLighting(scene, renderer);
   let placeView: PlaceView | null = null;
-  let lighting: { dispose: () => void } | null = null;
   let shownPlace: PlaceId | null = null;
 
   const placeCharacter = (place: PlaceId, position: Vec2, facing: Vec2) => {
@@ -124,9 +124,8 @@ export function createStage(container: HTMLElement, library: ModelLibrary): Stag
     if (place === shownPlace) return;
 
     placeView?.dispose();
-    lighting?.dispose();
-    placeView = createPlaceView(WORLD[place], library);
-    lighting = applyLighting(scene, renderer, WORLD[place].walled ? "INDOOR" : "OUTDOOR");
+    placeView = createPlaceView(WORLD[place]);
+    lighting.setMood(WORLD[place].walled ? "INDOOR" : "OUTDOOR");
     shownPlace = place;
     background.set(placeView.background);
     scene.add(placeView.group);
@@ -289,7 +288,7 @@ export function createStage(container: HTMLElement, library: ModelLibrary): Stag
       resizeObserver.disconnect();
       window.removeEventListener("resize", resize);
       placeView?.dispose();
-      lighting?.dispose();
+      lighting.dispose();
       character.dispose();
       crowd.dispose();
       markerGeometry.dispose();

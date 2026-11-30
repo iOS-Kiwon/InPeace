@@ -36,12 +36,10 @@ const SHADOW_MAP_SIZE = 1024;
 const SHADOW_RADIUS = 5;
 const ENVIRONMENT_BLUR = 0.04;
 
-export function applyLighting(
-  scene: Scene,
-  renderer: WebGLRenderer,
-  mood: LightMood,
-): { dispose: () => void } {
-  const { environment, fill: fillStrength, sun: strength, from, reach } = MOODS[mood];
+export type Lighting = { setMood: (mood: LightMood) => void; dispose: () => void };
+
+// 환경광 텍스처를 만드는 데 휴대폰에서 수십 ms가 걸려 무대마다 한 번만 만들고 장소가 바뀌면 세기와 방향만 바꿈
+export function createLighting(scene: Scene, renderer: WebGLRenderer): Lighting {
   renderer.toneMapping = NeutralToneMapping;
   renderer.toneMappingExposure = 1;
   renderer.outputColorSpace = SRGBColorSpace;
@@ -54,29 +52,37 @@ export function applyLighting(
   room.dispose();
   pmrem.dispose();
   scene.environment = environmentMap.texture;
-  scene.environmentIntensity = environment;
 
-  const fill = new HemisphereLight(LIGHT_COLOR, FILL_GROUND, fillStrength);
-  const sun = new DirectionalLight(LIGHT_COLOR, strength);
-  sun.position.set(...from);
+  const fill = new HemisphereLight(LIGHT_COLOR, FILL_GROUND);
+  const sun = new DirectionalLight(LIGHT_COLOR);
   sun.castShadow = true;
   const { shadow } = sun;
   shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
   shadow.radius = SHADOW_RADIUS;
   shadow.bias = -0.0004;
   shadow.normalBias = 0.03;
-  Object.assign(shadow.camera, {
-    left: -reach,
-    right: reach,
-    top: reach,
-    bottom: -reach,
-    near: 1,
-    far: sun.position.length() + reach * 2,
-  });
-  shadow.camera.updateProjectionMatrix();
   scene.add(fill, sun, sun.target);
 
+  const setMood = (mood: LightMood) => {
+    const { environment, fill: fillStrength, sun: strength, from, reach } = MOODS[mood];
+    scene.environmentIntensity = environment;
+    fill.intensity = fillStrength;
+    sun.intensity = strength;
+    sun.position.set(...from);
+    Object.assign(shadow.camera, {
+      left: -reach,
+      right: reach,
+      top: reach,
+      bottom: -reach,
+      near: 1,
+      far: sun.position.length() + reach * 2,
+    });
+    shadow.camera.updateProjectionMatrix();
+    shadow.needsUpdate = true;
+  };
+
   return {
+    setMood,
     dispose: () => {
       scene.remove(fill, sun, sun.target);
       if (scene.environment === environmentMap.texture) scene.environment = null;

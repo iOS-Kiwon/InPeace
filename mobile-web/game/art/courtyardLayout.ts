@@ -1,255 +1,449 @@
 import { rectOf, type PlaceMap, type Prop, type PropKind, type Rect } from "../worldMap";
-import type { PaletteKey } from "./materialColors";
-import type { ModelId } from "./modelManifest";
-import { fitInto, fitUpright, placedBox, type Box, type Placement, type Turn } from "./placement";
+import type { ToyColor } from "./toyPalette";
+import { TOY_TREE } from "./toyTree";
 
-// PROP은 맵 소품 직사각형 안, DECOR는 걸을 수 있는 바닥 위의 낮은 장식, OUTSIDE는 바닥 밖
-export type ArtRole = "PROP" | "DECOR" | "OUTSIDE";
+export type Vec3 = [number, number, number];
+export type Box = { min: Vec3; max: Vec3 };
 
-export type ArtPiece = { group: string; role: ArtRole; shadow: boolean } & (
-  | { kind: "MODEL"; placement: Placement }
-  | { kind: "BOX"; color: PaletteKey; box: Box }
-);
+// PROP은 맵 소품 자리, DECOR는 걸을 수 있는 바닥 위의 낮은 장식, GROUND는 납작한 바닥, OUTSIDE는 바닥 밖
+export type ArtRole = "PROP" | "DECOR" | "GROUND" | "OUTSIDE";
 
-export function pieceBox(piece: ArtPiece): Box {
-  return piece.kind === "MODEL" ? placedBox(piece.placement) : piece.box;
-}
+export type ToyShape =
+  // tilt는 x축 둘레 회전
+  | { shape: "BOX"; size: Vec3; radius?: number; tilt?: number }
+  // position은 아래 가운데, 앞면은 +z
+  | { shape: "ARCH"; size: Vec3 }
+  | { shape: "BALL"; radius: number; scale?: Vec3; segments?: [number, number] }
+  | { shape: "CYLINDER"; radius: number; height: number; top?: number; axis?: "X" | "Y" | "Z"; segments?: number }
+  // spin은 y축 둘레 회전이고 scale보다 먼저 적용
+  | { shape: "CONE"; radius: number; height: number; segments?: number; spin?: number; scale?: Vec3 }
+  | { shape: "SHADOW"; radiusX: number; radiusZ: number; strength: number };
 
-const box = (x: [number, number], y: [number, number], z: [number, number]): Box => ({
-  min: [x[0], y[0], z[0]],
-  max: [x[1], y[1], z[1]],
-});
-
-const model = (group: string, placement: Placement, shadow = false): ArtPiece => ({
-  group,
-  role: "PROP",
-  shadow,
-  kind: "MODEL",
-  placement,
-});
-
-const block = (group: string, color: PaletteKey, at: Box): ArtPiece => ({
-  group,
-  role: "PROP",
-  shadow: false,
-  kind: "BOX",
-  color,
-  box: at,
-});
-
-// 벽 조각은 YZ 평면에 서 있고 장식 면이 +x 쪽이라 남쪽을 보게 돌림
-const FACING_SOUTH: Turn = 3;
-// 정면 벽을 맵 직사각형 앞 변에서 이만큼 들여 넣어 기둥과 가로등 자리를 만듦
-const FRONT_INSET = 0.7;
-const WALL_THICKNESS = 0.2;
-const FACADE_COLUMNS = 6;
-// 큰 아치 출입구 조각에서 뚫린 폭의 비율
-const DOORWAY_OPENING = 2.9 / 4;
-const ROOF_HEIGHT = 2.6;
-const TOWER_WIDTH = 1.9;
-const TOWER_STORY = 2;
-const CROSS = { height: 1.1, span: 0.64, bar: 0.14 };
-const LANTERN_HEIGHT = 2.1;
-const SHRUB_HEIGHT = 0.5;
-const SHRUB_SPACING = 0.9;
-
-type Slot = { model: ModelId; columns: number };
-const slot = (name: string, columns = 1): Slot => ({ model: `building/${name}`, columns });
-const STORIES: Slot[][] = [
-  [
-    slot("wall"),
-    slot("wall-window-round-detailed"),
-    slot("wall-doorway-wide-round", 2),
-    slot("wall-window-round-detailed"),
-    slot("wall"),
-  ],
-  [
-    slot("wall-window-round-detailed"),
-    slot("wall"),
-    slot("wall-window-wide-round-detailed", 2),
-    slot("wall"),
-    slot("wall-window-round-detailed"),
-  ],
-];
-
-function facade(prop: Prop): ArtPiece[] {
-  const rect = rectOf(prop);
-  const id = prop.id;
-  const column = prop.size.x / FACADE_COLUMNS;
-  const story = prop.height / STORIES.length;
-  const front = rect.maxZ - FRONT_INSET;
-  const wallZ: [number, number] = [front - WALL_THICKNESS, front];
-  const pieces: ArtPiece[] = [];
-
-  STORIES.forEach((row, level) => {
-    let x = rect.minX;
-    for (const { model: piece, columns } of row) {
-      const width = column * columns;
-      const at = box([x, x + width], [level * story, (level + 1) * story], wallZ);
-      pieces.push(model(id, fitInto(piece, at, FACING_SOUTH)));
-      x += width;
-    }
-  });
-  for (const level of STORIES.keys()) {
-    const y: [number, number] = [level * story, (level + 1) * story];
-    pieces.push(
-      model(id, fitInto("building/wall", box([rect.minX, rect.minX + 0.1], y, [rect.minZ, wallZ[0]]), 0)),
-      model(id, fitInto("building/wall", box([rect.maxX - 0.1, rect.maxX], y, [rect.minZ, wallZ[0]]), 2)),
-    );
-  }
-
-  const doorX = (rect.minX + rect.maxX) / 2;
-  const opening = column * 2 * DOORWAY_OPENING;
-  pieces.push(
-    block(id, "door", box([doorX - opening / 2, doorX + opening / 2], [0, story], [wallZ[0] + 0.02, front - 0.08])),
-    block(id, "gold", box([doorX - 0.03, doorX + 0.03], [0, story * 0.8], [front - 0.08, front - 0.07])),
-  );
-  for (const side of [-1, 1]) {
-    const x = doorX + side * column;
-    pieces.push(model(id, fitInto("building/column", box([x - 0.2, x + 0.2], [0, story], [front, front + 0.4]))));
-    const lanternX = doorX + side * column * 2;
-    const lantern = box([lanternX - 0.2, lanternX + 0.2], [0, LANTERN_HEIGHT], [rect.maxZ - 0.4, rect.maxZ]);
-    pieces.push(model(id, fitUpright("town/lantern", lantern), true));
-  }
-
-  // 기둥과 가로등 사이 벽 밑을 덤불로 채움
-  for (const [from, to] of [
-    [rect.minX + 0.2, doorX - column * 2 - 0.25],
-    [doorX - column * 2 + 0.25, doorX - column - 0.25],
-    [doorX + column + 0.25, doorX + column * 2 - 0.25],
-    [doorX + column * 2 + 0.25, rect.maxX - 0.2],
-  ]) {
-    const count = Math.max(1, Math.round((to - from) / SHRUB_SPACING));
-    const step = (to - from) / count;
-    for (let n = 0; n < count; n++) {
-      const x = from + n * step;
-      const turn = ((n + Math.round(from)) % 4 + 4) % 4 as Turn;
-      const at = box([x, x + step], [-0.05, SHRUB_HEIGHT], [front, rect.maxZ]);
-      pieces.push(model(id, fitUpright("nature/plant_bushDetailed", at, turn)));
-    }
-  }
-
-  const roof = box([rect.minX, rect.maxX], [prop.height, prop.height + ROOF_HEIGHT], [rect.minZ, rect.maxZ - 0.05]);
-  pieces.push(model(id, fitInto("town/roof-high-gable", roof)));
-
-  const towerX: [number, number] = [doorX - TOWER_WIDTH / 2, doorX + TOWER_WIDTH / 2];
-  const towerZ: [number, number] = [front - TOWER_WIDTH, front];
-  let y = prop.height;
-  for (const piece of ["castle/tower-square-base", "castle/tower-square-arch", "castle/tower-square-top-roof"]) {
-    pieces.push(model(id, fitInto(piece, box(towerX, [y, y + TOWER_STORY], towerZ)), true));
-    y += TOWER_STORY;
-  }
-  const crossZ = (towerZ[0] + towerZ[1]) / 2;
-  const half = CROSS.bar / 2;
-  const crossDepth: [number, number] = [crossZ - half, crossZ + half];
-  const armY = y + CROSS.height * 0.62;
-  pieces.push(
-    block(id, "gold", box([doorX - half, doorX + half], [y, y + CROSS.height], crossDepth)),
-    block(id, "gold", box([doorX - CROSS.span / 2, doorX + CROSS.span / 2], [armY, armY + CROSS.bar], crossDepth)),
-  );
-  return pieces;
-}
-
-const FLOWERS: ModelId[] = [
-  "nature/flower_redA",
-  "nature/flower_yellowB",
-  "nature/flower_purpleA",
-  "nature/flower_redB",
-];
-const FLOWER_ROWS = 2;
-const FLOWER_COLUMNS = 4;
-const BED_BORDER = 0.14;
-const SOIL_HEIGHT = 0.14;
-const FLOWER_HEIGHT = 0.5;
-
-function flowerBed(prop: Prop): ArtPiece[] {
-  const rect = rectOf(prop);
-  const id = prop.id;
-  const rim: [number, number] = [0, prop.height * 0.6];
-  const inner = grow(rect, -BED_BORDER);
-  const pieces: ArtPiece[] = [
-    block(id, "flowerSoil", box([inner.minX, inner.maxX], [0, SOIL_HEIGHT], [inner.minZ, inner.maxZ])),
-    model(id, fitInto("building/border", box([rect.minX, rect.maxX], rim, [rect.minZ, inner.minZ]), 1)),
-    model(id, fitInto("building/border", box([rect.minX, rect.maxX], rim, [inner.maxZ, rect.maxZ]), 3)),
-    model(id, fitInto("building/border", box([rect.minX, inner.minX], rim, [inner.minZ, inner.maxZ]), 2)),
-    model(id, fitInto("building/border", box([inner.maxX, rect.maxX], rim, [inner.minZ, inner.maxZ]), 0)),
-  ];
-  const cellX = (inner.maxX - inner.minX) / FLOWER_COLUMNS;
-  const cellZ = (inner.maxZ - inner.minZ) / FLOWER_ROWS;
-  for (let row = 0; row < FLOWER_ROWS; row++) {
-    for (let col = 0; col < FLOWER_COLUMNS; col++) {
-      const x = inner.minX + col * cellX;
-      const z = inner.minZ + row * cellZ;
-      const flower = FLOWERS[(col + row * 2) % FLOWERS.length];
-      const turn = ((col * 3 + row) % 4) as Turn;
-      const at = box([x, x + cellX], [SOIL_HEIGHT - 0.06, FLOWER_HEIGHT], [z, z + cellZ]);
-      pieces.push(model(id, fitUpright(flower, at, turn)));
-    }
-  }
-  return pieces;
-}
-
-// 맵의 나무 높이는 비치기 기준이라 그대로 두고, 그림은 통통하게 보이도록 조금 낮춤
-const TREE_HEIGHT = 0.82;
-const BENCH_WIDTH = 0.56;
-const BENCH_LENGTH = 1.8;
-const BENCH_HEIGHT = 0.38;
-
-function bench(prop: Prop): ArtPiece[] {
-  const { center } = prop;
-  const lengthwise = prop.size.z >= prop.size.x;
-  const [halfX, halfZ] = lengthwise ? [BENCH_WIDTH / 2, BENCH_LENGTH / 2] : [BENCH_LENGTH / 2, BENCH_WIDTH / 2];
-  const at = box([center.x - halfX, center.x + halfX], [0, BENCH_HEIGHT], [center.z - halfZ, center.z + halfZ]);
-  return [model(prop.id, fitInto("town/stall-bench", at, lengthwise ? 0 : 1))];
-}
-
-const over = (rect: Rect, y: [number, number]) => box([rect.minX, rect.maxX], y, [rect.minZ, rect.maxZ]);
-
-const PROP_ART: Partial<Record<PropKind, (prop: Prop) => ArtPiece[]>> = {
-  CHURCH_FACADE: facade,
-  TREE: (prop) => [
-    model(prop.id, fitInto("nature/tree_oak", over(rectOf(prop), [0, prop.height * TREE_HEIGHT])), true),
-  ],
-  FLOWER_BED: flowerBed,
-  BENCH: bench,
-  PATH: (prop) => [model(prop.id, fitInto("town/road", over(rectOf(prop), [0, prop.height])))],
+// group은 탭·비치기 단위인 맵 소품 id. null이면 다른 묶음 없는 조각과 재질별로 합쳐짐
+export type ToyPiece = ToyShape & {
+  group: string | null;
+  role: ArtRole;
+  color: ToyColor;
+  position: Vec3;
+  finish?: "MATTE" | "GLOSS";
+  shadow: boolean;
 };
 
-export const COURTYARD_ART_KINDS = Object.keys(PROP_ART) as PropKind[];
+export const CONE_SEGMENTS = 16;
 
-export function propArt(prop: Prop): ArtPiece[] {
-  return PROP_ART[prop.kind]?.(prop) ?? [];
+export function pieceBox(piece: ToyPiece): Box {
+  const [x, y, z] = piece.position;
+  const around = (half: Vec3): Box => ({
+    min: [x - half[0], y - half[1], z - half[2]],
+    max: [x + half[0], y + half[1], z + half[2]],
+  });
+  switch (piece.shape) {
+    case "BOX": {
+      const [w, h, d] = piece.size;
+      const tilt = piece.tilt ?? 0;
+      const cos = Math.abs(Math.cos(tilt));
+      const sin = Math.abs(Math.sin(tilt));
+      return around([w / 2, (h * cos + d * sin) / 2, (h * sin + d * cos) / 2]);
+    }
+    case "ARCH": {
+      const [w, h, d] = piece.size;
+      return { min: [x - w / 2, y, z - d / 2], max: [x + w / 2, y + h, z + d / 2] };
+    }
+    case "BALL": {
+      const [sx, sy, sz] = piece.scale ?? [1, 1, 1];
+      return around([piece.radius * sx, piece.radius * sy, piece.radius * sz]);
+    }
+    case "CYLINDER": {
+      const r = Math.max(piece.radius, piece.top ?? piece.radius);
+      const half = piece.height / 2;
+      const axis = piece.axis ?? "Y";
+      return around(axis === "X" ? [half, r, r] : axis === "Z" ? [r, r, half] : [r, half, r]);
+    }
+    case "CONE": {
+      const segments = piece.segments ?? CONE_SEGMENTS;
+      const spin = piece.spin ?? 0;
+      const [sx, sy, sz] = piece.scale ?? [1, 1, 1];
+      let halfX = 0;
+      let halfZ = 0;
+      for (let k = 0; k < segments; k++) {
+        const angle = (k / segments) * Math.PI * 2 + spin;
+        halfX = Math.max(halfX, Math.abs(Math.sin(angle)) * piece.radius);
+        halfZ = Math.max(halfZ, Math.abs(Math.cos(angle)) * piece.radius);
+      }
+      return around([halfX * sx, (piece.height / 2) * sy, halfZ * sz]);
+    }
+    case "SHADOW":
+      return around([piece.radiusX, 0, piece.radiusZ]);
+  }
 }
 
-function seeded(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+type PieceOptions = { group?: string | null; role?: ArtRole; shadow?: boolean; finish?: "MATTE" | "GLOSS" };
+
+function maker(defaults: Required<Pick<PieceOptions, "group" | "role" | "shadow">>) {
+  const piece = (shape: ToyShape, color: ToyColor, position: Vec3, options: PieceOptions = {}): ToyPiece => ({
+    ...shape,
+    group: options.group === undefined ? defaults.group : options.group,
+    role: options.role ?? defaults.role,
+    shadow: options.shadow ?? defaults.shadow,
+    color,
+    position,
+    ...(options.finish ? { finish: options.finish } : {}),
+  });
+  return {
+    box: (color: ToyColor, size: Vec3, position: Vec3, radius?: number, options?: PieceOptions) =>
+      piece({ shape: "BOX", size, ...(radius === undefined ? {} : { radius }) }, color, position, options),
+    arch: (color: ToyColor, size: Vec3, position: Vec3, options?: PieceOptions) =>
+      piece({ shape: "ARCH", size }, color, position, options),
+    ball: (color: ToyColor, radius: number, position: Vec3, scale?: Vec3, options?: PieceOptions) =>
+      piece({ shape: "BALL", radius, ...(scale ? { scale } : {}) }, color, position, options),
+    piece,
   };
 }
 
-// 몸 반지름보다 낮게 되는 크기
-const DECOR_KINDS: Array<{ model: ModelId; scale: number }> = [
-  { model: "nature/grass_large", scale: 1.5 },
-  { model: "nature/grass_large", scale: 1.3 },
-  { model: "nature/plant_bush", scale: 1.6 },
-  { model: "nature/plant_bush", scale: 1.3 },
-  { model: "nature/flower_redA", scale: 1.25 },
-  { model: "nature/flower_yellowA", scale: 1.6 },
-  { model: "nature/flower_purpleA", scale: 1.5 },
-  { model: "nature/flower_redB", scale: 1.4 },
-  { model: "nature/mushroom_red", scale: 1.6 },
-  { model: "nature/stone_smallA", scale: 1.4 },
-  { model: "nature/grass", scale: 1.2 },
+const shadowPiece = (radiusX: number, radiusZ: number, x: number, z: number, strength: number, role: ArtRole = "PROP"): ToyPiece => ({
+  shape: "SHADOW",
+  radiusX,
+  radiusZ,
+  strength,
+  group: null,
+  role,
+  shadow: false,
+  color: "opening",
+  position: [x, 0, z],
+});
+
+// 덤불과 바닥 밖 나무는 작거나 멀어서 면을 줄여도 티가 안 남
+const FAR_BALL_SEGMENTS: [number, number] = [12, 9];
+
+function bush(x: number, z: number, scale: number, role: ArtRole): ToyPiece[] {
+  const { piece } = maker({ group: null, role, shadow: false });
+  const blob = (color: ToyColor, radius: number, position: Vec3) =>
+    piece({ shape: "BALL", radius: radius * scale, scale: [1, 0.85, 1], segments: FAR_BALL_SEGMENTS }, color, position);
+  return [
+    blob("leaf", 0.32, [x, 0.22 * scale, z]),
+    blob("leafLight", 0.24, [x - 0.25 * scale, 0.16 * scale, z + 0.08 * scale]),
+    blob("leaf", 0.22, [x + 0.26 * scale, 0.15 * scale, z - 0.04 * scale]),
+  ];
+}
+
+const FLOWER_COLORS: ToyColor[] = ["red", "yellow", "purple", "pink"];
+
+function flower(x: number, y: number, z: number, color: ToyColor, scale: number, role: ArtRole): ToyPiece[] {
+  const { ball, piece } = maker({ group: null, role, shadow: false });
+  return [
+    piece({ shape: "CYLINDER", radius: 0.025 * scale, height: 0.22 * scale, segments: 6 }, "green", [x, y + 0.11 * scale, z]),
+    ball(color, 0.11 * scale, [x, y + 0.26 * scale, z], [1, 0.8, 1]),
+    ball("yellow", 0.045 * scale, [x, y + 0.31 * scale, z + 0.05 * scale]),
+  ];
+}
+
+// 정면 몸채를 맵 직사각형 앞 변에서 이만큼 들여 넣어 탑, 가로등, 덤불 자리를 만듦
+const BODY_INSET = 0.85;
+const BODY_BACK_INSET = 0.5;
+const BODY_SIDE_INSET = 0.3;
+const ROOF_RISE = 2.3;
+const ROOF_THICKNESS = 0.34;
+const ROOF_OVERHANG = 0.25;
+const TOWER = { width: 3, depth: 2.6, height: 8.2, ahead: 0.55 };
+const DOOR = { width: 2, height: 2.7, depth: 0.36 };
+const DOOR_FRAME = 0.45;
+const ROSE_HEIGHT = 4.15;
+const BELL_HEIGHT = 5.9;
+const STORY_BAND = 2.55;
+const WINDOW_ROWS = [1.45, 3.7];
+const WINDOW_COLUMNS: Array<[number, number, number]> = [
+  // [x, 폭, 높이]
+  [4.9, 0.8, 1.25],
+  [2.6, 0.7, 1.15],
 ];
-const DECOR_SEED = 20261127;
-const DECOR_PER_ANCHOR = 5;
-const DECOR_SPREAD = 0.8;
+const LANTERN_X = 3.6;
+const FACADE_BUSHES = [-6.2, -5.1, -2.5, 2.5, 5.1, 6.2];
+
+function archWindow(add: (piece: ToyPiece) => void, part: ReturnType<typeof maker>, x: number, y: number, front: number, width: number, height: number) {
+  const bottom = y - height / 2;
+  add(part.arch("wallShade", [width + 0.26, height + 0.2, 0.2], [x, bottom - 0.1, front + 0.04]));
+  add(part.arch("glass", [width, height, 0.24], [x, bottom, front + 0.06], { shadow: false }));
+  add(part.box("white", [0.07, height * 0.85, 0.12], [x, y - 0.02, front + 0.18], 0.03));
+  add(part.box("white", [width * 0.95, 0.07, 0.12], [x, y + height * 0.08, front + 0.18], 0.03));
+}
+
+function facade(prop: Prop): ToyPiece[] {
+  const rect = rectOf(prop);
+  const part = maker({ group: prop.id, role: "PROP", shadow: true });
+  const pieces: ToyPiece[] = [];
+  const add = (piece: ToyPiece) => pieces.push(piece);
+  const doorX = prop.center.x;
+  const height = prop.height;
+  const width = rect.maxX - rect.minX - BODY_SIDE_INSET * 2;
+  const front = rect.maxZ - BODY_INSET;
+  const back = rect.minZ + BODY_BACK_INSET;
+  const depth = front - back;
+  const cz = (front + back) / 2;
+
+  add(part.box("white", [width, height, depth], [doorX, height / 2, cz], 0.28));
+  add(part.box("wallShade", [width + 0.16, 0.38, depth + 0.16], [doorX, 0.19, cz], 0.12));
+  add(part.box("wallShade", [width + 0.1, 0.16, depth + 0.1], [doorX, STORY_BAND, cz], 0.07));
+
+  // 양쪽 경사 판 두 장이 용마루에서 만남
+  const half = depth / 2 + ROOF_OVERHANG;
+  const slope = Math.hypot(ROOF_RISE, half);
+  const angle = Math.atan2(ROOF_RISE, half);
+  for (const side of [-1, 1]) {
+    add(
+      part.piece(
+        { shape: "BOX", size: [width + 0.3, ROOF_THICKNESS, slope + 0.2], radius: 0.15, tilt: side * angle },
+        "red",
+        [doorX, height + ROOF_RISE / 2 + 0.05, cz + (side * half) / 2],
+      ),
+    );
+  }
+  add(part.box("white", [width - 0.2, ROOF_RISE * 0.7, depth * 0.6], [doorX, height + ROOF_RISE * 0.3, cz], 0.1));
+  add(part.piece({ shape: "CYLINDER", radius: 0.22, height: width + 0.3, axis: "X", segments: 20 }, "redDark", [doorX, height + ROOF_RISE + 0.12, cz]));
+
+  for (const side of [-1, 1]) {
+    for (const y of WINDOW_ROWS) {
+      for (const [x, w, h] of WINDOW_COLUMNS) archWindow(add, part, doorX + side * x, y, front, w, h);
+    }
+  }
+
+  // 가운데 탑은 땅에서 올라가고 정문이 탑 안에 있음
+  const towerFront = front + TOWER.ahead;
+  const tz = towerFront - TOWER.depth / 2;
+  add(part.box("white", [TOWER.width, TOWER.height, TOWER.depth], [doorX, TOWER.height / 2, tz], 0.3));
+  add(part.box("wallShade", [TOWER.width + 0.16, 0.38, TOWER.depth + 0.16], [doorX, 0.19, tz], 0.12));
+  add(part.box("wallShade", [TOWER.width + 0.12, 0.18, TOWER.depth + 0.12], [doorX, 5.3, tz], 0.08));
+  add(part.box("wallShade", [TOWER.width + 0.3, 0.3, TOWER.depth + 0.3], [doorX, TOWER.height, tz], 0.14));
+
+  add(part.arch("wallShade", [DOOR.width + DOOR_FRAME, DOOR.height + 0.3, 0.3], [doorX, 0, towerFront + 0.02]));
+  add(part.arch("blue", [DOOR.width, DOOR.height, DOOR.depth], [doorX, 0, towerFront + 0.06], { shadow: false }));
+  const doorFace = towerFront + 0.06 + DOOR.depth / 2;
+  add(part.box("blueDark", [0.06, DOOR.height - 0.3, 0.06], [doorX, (DOOR.height - 0.3) / 2, doorFace], 0.02, { shadow: false }));
+  for (const side of [-1, 1]) add(part.ball("gold", 0.08, [doorX + side * 0.18, 1.1, doorFace - 0.03], undefined, { shadow: false }));
+
+  const disc = (color: ToyColor, radius: number, y: number, z: number) =>
+    part.piece({ shape: "CYLINDER", radius, height: 0.14, axis: "Z", segments: 32 }, color, [doorX, y, z], { shadow: false });
+  add(disc("wallShade", 0.78, ROSE_HEIGHT, towerFront));
+  add(disc("purple", 0.64, ROSE_HEIGHT, towerFront + 0.04));
+  for (let k = 0; k < 6; k++) {
+    const t = (k / 6) * Math.PI * 2;
+    const color: ToyColor = k % 2 ? "yellow" : "glass";
+    add(part.ball(color, 0.15, [doorX + Math.cos(t) * 0.37, ROSE_HEIGHT + Math.sin(t) * 0.37, towerFront + 0.1], undefined, { shadow: false }));
+  }
+  add(part.ball("yellow", 0.18, [doorX, ROSE_HEIGHT, towerFront + 0.1], undefined, { shadow: false }));
+
+  add(part.arch("opening", [1.1, 1.7, 0.3], [doorX, BELL_HEIGHT, towerFront], { shadow: false }));
+  add(part.ball("gold", 0.3, [doorX, BELL_HEIGHT + 0.7, towerFront - 0.1], [1, 1.1, 1]));
+
+  for (const side of [-1, 1]) {
+    const x = doorX + side * (TOWER.width / 2 + 0.1);
+    add(part.piece({ shape: "CYLINDER", radius: 0.2, top: 0.18, height: 2.9, segments: 20 }, "white", [x, 1.45, towerFront + 0.05]));
+    add(part.ball("gold", 0.22, [x, 3, towerFront + 0.05]));
+  }
+
+  // 네모뿔 지붕. 탑보다 사방으로 조금 넓게
+  const roofHalfX = TOWER.width / 2 + 0.25;
+  const roofHalfZ = TOWER.depth / 2 + 0.2;
+  const roofBase = TOWER.height + 0.15;
+  const roofHeight = 2.4;
+  add(
+    part.piece(
+      { shape: "CONE", radius: roofHalfX * Math.SQRT2, height: roofHeight, segments: 4, spin: Math.PI / 4, scale: [1, 1, roofHalfZ / roofHalfX] },
+      "red",
+      [doorX, roofBase + roofHeight / 2, tz],
+    ),
+  );
+  const peak = roofBase + roofHeight;
+  add(part.ball("gold", 0.17, [doorX, peak + 0.05, tz]));
+  add(part.box("gold", [0.2, 1.15, 0.2], [doorX, peak + 0.15 + 0.575, tz], 0.08));
+  add(part.box("gold", [0.72, 0.2, 0.2], [doorX, peak + 0.15 + 0.78, tz], 0.08));
+
+  const lanternZ = rect.maxZ - 0.22;
+  for (const side of [-1, 1]) {
+    const x = doorX + side * LANTERN_X;
+    add(part.piece({ shape: "CYLINDER", radius: 0.06, top: 0.05, height: 1.9, segments: 12 }, "metal", [x, 0.95, lanternZ]));
+    add(part.ball("white", 0.2, [x, 2.05, lanternZ], [1, 1.1, 1]));
+    add(part.piece({ shape: "CONE", radius: 0.2, height: 0.16 }, "metal", [x, 2.3, lanternZ]));
+    add(shadowPiece(0.25, 0.25, x, lanternZ, 0.25));
+  }
+  for (const x of FACADE_BUSHES) pieces.push(...bush(doorX + x, rect.maxZ - 0.4, 0.9, "PROP"));
+  add(shadowPiece(width * 0.52, 1, doorX, front + 0.2, 0.16));
+  return pieces;
+}
+
+const BED_RIM_HEIGHT = 0.36;
+const BED_FLOWER_COLUMNS = 5;
+const BED_FLOWER_SCALE = 1.15;
+
+function flowerBed(prop: Prop): ToyPiece[] {
+  const { center, size } = prop;
+  const part = maker({ group: prop.id, role: "PROP", shadow: true });
+  const pieces: ToyPiece[] = [
+    part.box("white", [size.x, BED_RIM_HEIGHT, size.z], [center.x, BED_RIM_HEIGHT / 2, center.z], 0.14),
+    part.box("soil", [size.x - 0.26, 0.1, size.z - 0.26], [center.x, BED_RIM_HEIGHT - 0.03, center.z], 0.05, { shadow: false, finish: "MATTE" }),
+  ];
+  let n = 0;
+  for (let row = 0; row < 2; row++) {
+    for (let col = 0; col < BED_FLOWER_COLUMNS; col++) {
+      const x = center.x - size.x / 2 + 0.3 + col * ((size.x - 0.6) / (BED_FLOWER_COLUMNS - 1));
+      const z = center.z - size.z / 2 + 0.36 + row * (size.z - 0.72);
+      pieces.push(...flower(x, BED_RIM_HEIGHT, z, FLOWER_COLORS[n++ % FLOWER_COLORS.length], BED_FLOWER_SCALE, "PROP"));
+    }
+  }
+  pieces.push(shadowPiece(size.x * 0.62, size.z * 0.75, center.x, center.z, 0.2));
+  return pieces;
+}
+
+const BENCH = { width: 0.56, length: 1.8, seat: 0.4, back: 0.4 };
+
+// 등받이는 길 반대쪽. 앉는 사람이 길을 봄
+function bench(prop: Prop): ToyPiece[] {
+  const { x, z } = prop.center;
+  const outward = Math.sign(x) || 1;
+  const part = maker({ group: prop.id, role: "PROP", shadow: true });
+  const pieces = [
+    part.box("purple", [BENCH.width, 0.1, BENCH.length], [x, BENCH.seat, z], 0.05),
+    part.box("purple", [0.1, BENCH.back, BENCH.length], [x + outward * 0.26, BENCH.seat + 0.05 + BENCH.back / 2 - 0.02, z], 0.05),
+    ...[-0.72, 0.72].map((dz) => part.box("metal", [0.46, BENCH.seat - 0.04, 0.1], [x + outward * 0.02, (BENCH.seat - 0.04) / 2, z + dz], 0.04)),
+  ];
+  return [...pieces, shadowPiece(0.5, 1.1, x, z, 0.22)];
+}
+
+// 구를 뭉친 장난감 나무와 밑동 그림자
+function toyTree(x: number, z: number, scale: number, group: string | null, role: ArtRole): ToyPiece[] {
+  const part = maker({ group, role, shadow: true });
+  const { trunk, blobs } = TOY_TREE;
+  return [
+    part.piece(
+      { shape: "CYLINDER", radius: trunk.radius * scale, top: trunk.top * scale, height: trunk.height * scale, segments: 12 },
+      "trunk",
+      [x, (trunk.height / 2) * scale, z],
+    ),
+    ...blobs.map(({ at, radius, tone }) =>
+      part.piece(
+        { shape: "BALL", radius: radius * scale, ...(role === "OUTSIDE" ? { segments: FAR_BALL_SEGMENTS } : {}) },
+        tone,
+        [x + at[0] * scale, at[1] * scale, z + at[2] * scale],
+      ),
+    ),
+    shadowPiece(scale, scale, x, z, 0.28, role),
+  ];
+}
+
+const tree = (prop: Prop) => toyTree(prop.center.x, prop.center.z, 1, prop.id, "PROP");
+
+const TILE = { gap: 0.08, height: 0.06, top: 0.03, length: 1 };
+// 길 밖 남쪽으로도 이어 그려 시작 화면 아래가 비지 않게 함
+const PATH_BEYOND_TILES = 10;
+
+type Tile = { piece: ToyPiece; inside: boolean };
+
+// 두 줄 돌판. 오른쪽 줄은 반 칸 어긋나게. 길 직사각형 안에 다 드는 돌판만 길 소품 묶음
+function pathTiles(map: PlaceMap, prop: Prop): Tile[] {
+  const rect = rectOf(prop);
+  // 정문 깔개 아래는 돌판을 깔지 않음
+  const start = Math.max(rect.minZ, ...map.doors.filter((door) => overlaps(door.area, rect)).map((door) => door.area.maxZ));
+  const count = Math.max(1, Math.round((rect.maxZ - start) / TILE.length));
+  const step = (rect.maxZ - start) / count;
+  const end = rect.maxZ + PATH_BEYOND_TILES * step;
+  const middle = (rect.minX + rect.maxX) / 2;
+  const columns: Array<[number, number, number]> = [
+    [rect.minX + TILE.gap / 2, middle - TILE.gap / 2, 0],
+    [middle + TILE.gap / 2, rect.maxX - TILE.gap / 2, step / 2],
+  ];
+  const tiles: Tile[] = [];
+  for (const [left, right, shift] of columns) {
+    const cuts = [start];
+    for (let at = start + (shift || step); at < end - 1e-9; at += step) cuts.push(at);
+    cuts.push(end);
+    for (let k = 0; k + 1 < cuts.length; k++) {
+      const [a, b] = [cuts[k], cuts[k + 1]];
+      const inside = b <= rect.maxZ + 1e-9;
+      const part = maker({ group: inside ? prop.id : null, role: inside ? "PROP" : "GROUND", shadow: false });
+      tiles.push({
+        inside,
+        piece: part.box("pathStone", [right - left, TILE.height, b - a - TILE.gap], [(left + right) / 2, TILE.top - TILE.height / 2, (a + b) / 2], 0.03, { finish: "MATTE" }),
+      });
+    }
+  }
+  return tiles;
+}
+
+const path = (prop: Prop, map: PlaceMap) => pathTiles(map, prop).filter((tile) => tile.inside).map((tile) => tile.piece);
+
+const PROP_ART: Partial<Record<PropKind, (prop: Prop, map: PlaceMap) => ToyPiece[]>> = {
+  CHURCH_FACADE: facade,
+  TREE: tree,
+  FLOWER_BED: flowerBed,
+  BENCH: bench,
+  PATH: path,
+};
+
+export function propArt(map: PlaceMap, prop: Prop): ToyPiece[] {
+  return PROP_ART[prop.kind]?.(prop, map) ?? [];
+}
+
+const overlaps = (a: Rect, b: Rect) => a.minX < b.maxX && b.minX < a.maxX && a.minZ < b.maxZ && b.minZ < a.maxZ;
+
+const GROUND_BEYOND = 20;
+const GRASS_MARGIN = 0.3;
+const GRASS_FROM_PATH = 0.45;
+const MAT = { height: 0.05, top: 0.04 };
+
+// 바깥 땅, 앞마당 바닥, 잔디 두 덩이, 길 밖으로 이어지는 돌판, 정문 깔개
+export function courtyardGround(map: PlaceMap): ToyPiece[] {
+  const { floor } = map;
+  const part = maker({ group: null, role: "GROUND", shadow: false });
+  const cx = (floor.minX + floor.maxX) / 2;
+  const width = floor.maxX - floor.minX;
+  const south = floor.maxZ + GROUND_BEYOND;
+  const pieces: ToyPiece[] = [
+    part.box("ground", [80, 0.2, 80], [cx, -0.15, (floor.minZ + floor.maxZ) / 2], 0.05, { finish: "MATTE" }),
+    part.box("plaza", [width, 0.2, south - floor.minZ], [cx, -0.1, (floor.minZ + south) / 2], 0.08, { finish: "MATTE" }),
+  ];
+  const facadeProp = map.props.find((prop) => prop.kind === "CHURCH_FACADE");
+  const pathProp = map.props.find((prop) => prop.kind === "PATH");
+  const north = facadeProp ? rectOf(facadeProp).maxZ - BODY_INSET : floor.minZ;
+  if (pathProp) {
+    const lane = rectOf(pathProp);
+    for (const [from, to] of [
+      [floor.minX + GRASS_MARGIN, lane.minX - GRASS_FROM_PATH],
+      [lane.maxX + GRASS_FROM_PATH, floor.maxX - GRASS_MARGIN],
+    ]) {
+      pieces.push(part.box("grass", [to - from, 0.1, south - north], [(from + to) / 2, -0.03, (north + south) / 2], 0.05, { finish: "MATTE" }));
+    }
+    pieces.push(...pathTiles(map, pathProp).filter((tile) => !tile.inside).map((tile) => tile.piece));
+  }
+  for (const door of map.doors) {
+    const area = door.area;
+    // 정면에 붙은 문이면 문짝 앞면까지 깔아 문 아래 틈을 없앰
+    const attached = facadeProp && Math.abs(area.minZ - rectOf(facadeProp).maxZ) < 1e-6;
+    const back = attached ? Math.min(area.minZ, doorFaceOf(facadeProp)) : area.minZ;
+    pieces.push(
+      part.box("red", [area.maxX - area.minX, MAT.height, area.maxZ - back], [(area.minX + area.maxX) / 2, MAT.top - MAT.height / 2, (back + area.maxZ) / 2], 0.03),
+    );
+  }
+  return pieces;
+}
+
+function doorFaceOf(facadeProp: Prop): number {
+  return rectOf(facadeProp).maxZ - BODY_INSET + TOWER.ahead + 0.06 + DOOR.depth / 2;
+}
+
+// 몸 반지름보다 낮게 되는 크기
+const DECOR_BUSH_SCALE = 0.7;
+const DECOR_FLOWER_SCALE = 0.85;
+const GRASS_TOP = 0.02;
+const DECOR_BUSHES: Array<[number, number]> = [
+  [-2.4, -3], [2.5, -2.5], [-2.4, 6], [2.4, 9.5], [-7.5, -6.2], [7.6, -6], [-4, 9.5], [7.6, 3.8], [-7.8, 9], [4.2, -6.2],
+];
+const DECOR_FLOWERS: Array<[number, number, ToyColor]> = [
+  [-3.2, -1.2, "red"], [-2.8, -0.8, "yellow"], [3, -1, "purple"], [3.4, -1.4, "pink"],
+  [-4.6, 4.8, "yellow"], [-5, 5.2, "red"], [4.6, 5.4, "purple"], [5, 5, "yellow"],
+  [-2.4, 10.4, "pink"], [2.6, 11, "red"], [-7.2, 2.8, "purple"], [7.4, 1.6, "red"],
+];
 const DECOR_CLEARANCE = 0.08;
+const HEDGE = { width: 0.6, height: 0.7, gap: 0.15 };
+const OUTSIDE_TREE = { scale: 1.3, gap: 1.9, rows: [-10, -4, 2, 8, 14, 20], stagger: 1.4 };
 
 const grow = (rect: Rect, amount: number): Rect => ({
   minX: rect.minX - amount,
@@ -258,76 +452,43 @@ const grow = (rect: Rect, amount: number): Rect => ({
   maxZ: rect.maxZ + amount,
 });
 
-const overlaps = (at: Box, rect: Rect) =>
-  at.min[0] < rect.maxX && rect.minX < at.max[0] && at.min[2] < rect.maxZ && rect.minZ < at.max[2];
+const boxRect = ({ min, max }: Box): Rect => ({ minX: min[0], maxX: max[0], minZ: min[2], maxZ: max[2] });
 
-const inside = (at: Box, rect: Rect) =>
-  at.min[0] >= rect.minX && at.max[0] <= rect.maxX && at.min[2] >= rect.minZ && at.max[2] <= rect.maxZ;
+const contains = (outer: Rect, inner: Rect) =>
+  inner.minX >= outer.minX && inner.maxX <= outer.maxX && inner.minZ >= outer.minZ && inner.maxZ <= outer.maxZ;
 
-// 나무·꽃밭 둘레, 성당 벽 아래, 길 양옆에 모아 둠
-function decorAnchors(map: PlaceMap): Array<[number, number]> {
-  const anchors: Array<[number, number]> = [];
-  for (const prop of map.props) {
-    const rect = rectOf(prop);
-    if (prop.kind === "TREE") anchors.push([prop.center.x + 0.5, rect.maxZ + 0.3], [rect.minX - 0.4, prop.center.z - 0.2]);
-    if (prop.kind === "FLOWER_BED") anchors.push([prop.center.x, rect.maxZ + 0.35]);
-    if (prop.kind === "CHURCH_FACADE") {
-      anchors.push([rect.minX + 1.2, rect.maxZ + 0.35], [rect.maxX - 1.2, rect.maxZ + 0.35], [rect.minX - 0.9, rect.maxZ - 1]);
-    }
-    if (prop.kind === "PATH") {
-      for (const z of [-3, 5, 9.5]) anchors.push([rect.minX - 0.45, z], [rect.maxX + 0.45, z + 1.1]);
-    }
-  }
-  return anchors;
-}
-
-const FENCE_SEGMENT = 3;
-const FENCE_GAP = 0.15;
-const FENCE_HEIGHT = 0.4;
-const OUTSIDE_TREE_HEIGHT = 3.4;
-
-function outside(map: PlaceMap): ArtPiece[] {
-  const { floor } = map;
-  const pieces: ArtPiece[] = [];
-  const add = (placement: Placement, shadow = false) =>
-    pieces.push({ group: "courtyard-edge", role: "OUTSIDE", shadow, kind: "MODEL", placement });
-  for (let z = floor.minZ; z < floor.maxZ - 1e-6; z += FENCE_SEGMENT) {
-    const zs: [number, number] = [z, Math.min(floor.maxZ, z + FENCE_SEGMENT)];
-    add(fitInto("nature/fence_simple", box([floor.minX - FENCE_GAP - 0.07, floor.minX - FENCE_GAP], [0, FENCE_HEIGHT], zs), 3));
-    add(fitInto("nature/fence_simple", box([floor.maxX + FENCE_GAP, floor.maxX + FENCE_GAP + 0.07], [0, FENCE_HEIGHT], zs), 1));
-  }
-  const treeAt = (x: number, z: number, height: number) =>
-    add(fitUpright("nature/tree_oak", box([x - 1.2, x + 1.2], [0, height], [z - 1.2, z + 1.2])), true);
-  for (const z of [-10, -4, 2, 8]) {
-    treeAt(floor.minX - 1.7, z + (z % 4 === 0 ? 0.6 : 0), OUTSIDE_TREE_HEIGHT);
-    treeAt(floor.maxX + 1.7, z + 1.4, OUTSIDE_TREE_HEIGHT * 0.9);
-  }
-  for (const z of [-7, -1, 5, 11]) {
-    for (const x of [floor.minX - 0.6, floor.maxX + 0.6]) {
-      add(fitUpright("nature/plant_bushDetailed", box([x - 0.4, x + 0.4], [-0.05, 0.6], [z - 0.4, z + 0.4])));
-    }
-  }
-  return pieces;
-}
-
-export function courtyardDecor(map: PlaceMap): ArtPiece[] {
-  const random = seeded(DECOR_SEED);
+// 잔디 위 낮은 장식과 바닥 밖 생울타리·나무. 장식 하나(덤불·꽃 한 송이)가 길·문·장애물에 걸리면 통째로 뺌
+export function courtyardDecor(map: PlaceMap): ToyPiece[] {
   const keepOut = [
     ...map.props.filter((prop) => prop.blocks || prop.kind === "PATH").map((prop) => grow(rectOf(prop), DECOR_CLEARANCE)),
     ...map.doors.map((door) => grow(door.area, DECOR_CLEARANCE)),
   ];
-  const pieces: ArtPiece[] = [];
-  decorAnchors(map).forEach(([ax, az], index) => {
-    for (let n = 0; n < DECOR_PER_ANCHOR; n++) {
-      const kind = DECOR_KINDS[Math.floor(random() * DECOR_KINDS.length)];
-      const x = ax + (random() - 0.5) * DECOR_SPREAD;
-      const z = az + (random() - 0.5) * DECOR_SPREAD;
-      const turn = Math.floor(random() * 4) as Turn;
-      const placement: Placement = { model: kind.model, position: [x, 0, z], scale: [kind.scale, kind.scale, kind.scale], turn };
-      const at = placedBox(placement);
-      if (!inside(at, map.floor) || keepOut.some((rect) => overlaps(at, rect))) continue;
-      pieces.push({ group: `decor-${index}`, role: "DECOR", shadow: false, kind: "MODEL", placement });
+  const fits = (pieces: ToyPiece[]) =>
+    pieces.every((piece) => {
+      const rect = boxRect(pieceBox(piece));
+      return contains(map.floor, rect) && !keepOut.some((out) => overlaps(out, rect));
+    });
+  const decor = [
+    ...DECOR_BUSHES.map(([x, z]) => bush(x, z, DECOR_BUSH_SCALE, "DECOR")),
+    ...DECOR_FLOWERS.map(([x, z, color]) => flower(x, GRASS_TOP, z, color, DECOR_FLOWER_SCALE, "DECOR")),
+  ].filter(fits);
+  return [...decor.flat(), ...outside(map)];
+}
+
+function outside(map: PlaceMap): ToyPiece[] {
+  const { floor } = map;
+  const part = maker({ group: null, role: "OUTSIDE", shadow: true });
+  const north = floor.minZ - 2;
+  const south = floor.maxZ + GROUND_BEYOND;
+  const pieces: ToyPiece[] = [];
+  for (const [edge, side] of [[floor.minX, -1], [floor.maxX, 1]] as const) {
+    const x = edge + side * (HEDGE.gap + HEDGE.width / 2);
+    pieces.push(part.box("grassDark", [HEDGE.width, HEDGE.height, south - north], [x, HEDGE.height / 2 - 0.05, (north + south) / 2], 0.28));
+    for (const row of OUTSIDE_TREE.rows) {
+      const z = row + (side > 0 ? OUTSIDE_TREE.stagger : 0);
+      const treeX = edge + side * OUTSIDE_TREE.gap;
+      pieces.push(...toyTree(treeX, z, OUTSIDE_TREE.scale, null, "OUTSIDE"));
     }
-  });
-  return [...pieces, ...outside(map)];
+  }
+  return pieces;
 }

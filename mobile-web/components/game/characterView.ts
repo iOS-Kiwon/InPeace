@@ -1,12 +1,10 @@
 import {
   AnimationClip,
   AnimationMixer,
-  CircleGeometry,
   CylinderGeometry,
   Group,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
   MeshStandardMaterial,
   Quaternion,
   Raycaster,
@@ -37,6 +35,7 @@ import type { GestureMotion } from "@/game/massStaging";
 import type { Gait } from "@/game/session";
 import type { Vec2 } from "@/game/worldMap";
 import { castShadows } from "./lighting";
+import { contactShadow } from "./toyKit";
 import type { ModelLibrary } from "./modelLibrary";
 import { wearVestment } from "./vestments";
 
@@ -65,6 +64,8 @@ const GAIT_TIME_SCALE: Record<Gait, number> = { IDLE: 1, WALK: 1.6, RUN: 1.3 };
 // sit 동작의 다리(75도)는 신자석 앞으로 내려가 바닥을 뚫으므로 앞으로 곧게 폄
 const LEG_SEATED = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
 const GESTURE_FADE_SECONDS = 0.35;
+const SHADOW_SPREAD = 1.1;
+const SHADOW_STRENGTH = 0.3;
 // 기본 자세에서 오른팔이 뻗은 방향(오른팔 뼈 기준)
 const ARM_AXIS = new Vector3(-0.978, -0.139, 0.154).normalize();
 // sit 동작의 팔(45도 아래)은 신자석과 바닥을 뚫으므로 무릎 위에 올림
@@ -251,16 +252,8 @@ export function createCharacterView(library: ModelLibrary, look: Look): Characte
   forearm.castShadow = true;
   hand.castShadow = true;
 
-  const shadowGeometry = new CircleGeometry(BODY_RADIUS, 20);
-  shadowGeometry.rotateX(-Math.PI / 2);
-  const shadowMaterial = new MeshBasicMaterial({
-    color: 0x000000,
-    transparent: true,
-    opacity: 0.18,
-    depthWrite: false,
-  });
-  const shadow = new Mesh(shadowGeometry, shadowMaterial);
-  shadow.position.y = 0.01;
+  // 해 그림자와 겹쳐도 테두리가 두 겹으로 보이지 않도록 가장자리가 흐린 원판
+  const shadow = contactShadow(BODY_RADIUS * SHADOW_SPREAD, BODY_RADIUS * SHADOW_SPREAD, [0, 0, 0], SHADOW_STRENGTH);
   group.add(shadow);
 
   const mixer = new AnimationMixer(root);
@@ -400,8 +393,7 @@ export function createCharacterView(library: ModelLibrary, look: Look): Characte
       forearmGeometry.dispose();
       handGeometry.dispose();
       skinMaterial.dispose();
-      shadowGeometry.dispose();
-      shadowMaterial.dispose();
+      shadow.geometry.dispose();
     },
   };
 }

@@ -21,7 +21,7 @@ import {
 } from "@/game/session";
 import { createTapReader } from "@/game/tapGesture";
 import { GameHud } from "./GameHud";
-import { PALETTE, cssColor } from "./palette";
+import { TOY_COLORS, cssColor } from "./palette";
 import type { Stage } from "./stage";
 
 type LoadState =
@@ -238,7 +238,7 @@ export function GameCanvas() {
       <div
         ref={containerRef}
         className="absolute inset-0"
-        style={{ backgroundColor: cssColor(PALETTE.sky), touchAction: "none" }}
+        style={{ backgroundColor: cssColor(TOY_COLORS.sky), touchAction: "none" }}
       />
       {load.kind === "READY" && <GameHud hud={hud} onSit={() => sitRef.current()} />}
       {load.kind === "LOADING" && (

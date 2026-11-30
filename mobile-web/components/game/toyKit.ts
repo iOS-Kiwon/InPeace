@@ -21,6 +21,7 @@ import {
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { planMerge } from "@/game/art/mergePlan";
+import { TOY_TREE } from "@/game/art/toyTree";
 import { TOY_COLORS, type ToyColor } from "./palette";
 
 export type Finish = "MATTE" | "GLOSS";
@@ -185,26 +186,23 @@ export function contactShadow(radiusX: number, radiusZ: number, position: Triple
   return mesh;
 }
 
-const TREE_BLOBS: Array<[number, number, number, number, "leaf" | "leafLight"]> = [
-  [0, 1.75, 0, 0.78, "leaf"],
-  [-0.42, 1.45, 0.18, 0.55, "leafLight"],
-  [0.45, 1.5, -0.1, 0.58, "leaf"],
-  [0.05, 2.3, 0.05, 0.55, "leafLight"],
-  [0.1, 1.45, 0.45, 0.5, "leaf"],
-];
-
-/** 구를 뭉친 장난감 나무. position은 밑동 */
+/** 구를 뭉친 장난감 나무. position은 밑동. 밑동 그림자는 따로 contactShadow로 */
 export function blobTree(
   position: Triple,
   { scale = 1, leaf = "leaf", leafLight = "leafLight" }: { scale?: number; leaf?: ToyColor; leafLight?: ToyColor } = {},
 ): Group {
+  const { trunk, blobs } = TOY_TREE;
   const tree = new Group();
   tree.position.set(...position);
-  tree.add(cylinder("trunk", 0.17 * scale, 1.3 * scale, [0, 0.65 * scale, 0], { top: 0.11 * scale, segments: 12 }));
-  for (const [x, y, z, radius, tone] of TREE_BLOBS) {
-    tree.add(ball(tone === "leaf" ? leaf : leafLight, radius * scale, [x * scale, y * scale, z * scale]));
+  tree.add(
+    cylinder("trunk", trunk.radius * scale, trunk.height * scale, [0, (trunk.height / 2) * scale, 0], {
+      top: trunk.top * scale,
+      segments: 12,
+    }),
+  );
+  for (const { at, radius, tone } of blobs) {
+    tree.add(ball(tone === "leaf" ? leaf : leafLight, radius * scale, [at[0] * scale, at[1] * scale, at[2] * scale]));
   }
-  tree.add(contactShadow(scale, scale, [0, 0, 0], 0.28));
   return tree;
 }
 

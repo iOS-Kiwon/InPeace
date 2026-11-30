@@ -99,6 +99,26 @@ describe("mergeByMaterial", () => {
     expect(bad).toBe(0);
   });
 
+  it("인덱스 있는 도형과 없는 도형이 섞여도 하나로 합쳐지고 frustumCulled를 물려받음", () => {
+    const root = new Group();
+    const box = roundedBox("red", [1, 1, 1], [0, 0, 0]);
+    const sphere = ball("red", 0.5, [2, 0, 0]);
+    expect(box.geometry.index).toBeNull();
+    expect(sphere.geometry.index).not.toBeNull();
+    for (const mesh of [box, sphere]) mesh.frustumCulled = false;
+    const corners = box.geometry.getAttribute("position").count + sphere.geometry.index!.count;
+    root.add(box, sphere);
+    const meshes = meshesOf(mergeByMaterial(root));
+    expect(meshes).toHaveLength(1);
+    expect(meshes[0].frustumCulled).toBe(false);
+    expect(meshes[0].geometry.getAttribute("position").count).toBe(corners);
+  });
+
+  it("나무에는 밑동 그림자가 없어 그림자를 묶음 밖에서 한꺼번에 그릴 수 있음", () => {
+    const tree = blobTree([0, 0, 0]);
+    expect(meshesOf(tree).some((mesh) => mesh.material === contactShadow(1, 1, [0, 0, 0]).material)).toBe(false);
+  });
+
   it("그림자 드리움이 다르면 따로 남음", () => {
     const root = new Group();
     root.add(ball("leaf", 0.5, [0, 0.5, 0], { castShadow: false }), ball("leaf", 0.5, [2, 0.5, 0]));
