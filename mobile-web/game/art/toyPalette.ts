@@ -33,7 +33,7 @@ export const DETAIL_COLORS = Object.freeze({
 });
 
 export const BODY_COLORS = Object.freeze({
-  skin: 0xd9a77f,
+  skin: 0xf2cfae,
   hairBlack: 0x2b2524,
   hairBrown: 0x6e4630,
   hairChestnut: 0x9a5b34,

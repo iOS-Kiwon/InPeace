@@ -110,7 +110,7 @@ const COURTYARD: PlaceMap = {
 
 export const COURTYARD_START: { position: Vec2; facing: Vec2 } = {
   position: { x: 0, z: 8 },
-  facing: NORTH,
+  facing: SOUTH,
 };
 
 const PEW_ROW_Z = [-3, -1, 1, 3, 5];

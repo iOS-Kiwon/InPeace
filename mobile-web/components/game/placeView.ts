@@ -116,7 +116,7 @@ function buildFloor(kit: ShapeKit, map: PlaceMap, group: Group) {
   group.add(kit.box(PALETTE.churchFloor, [floor.x, 0.1, floor.z], [floor.cx, -0.05, floor.cz]));
 }
 
-// 아래만 보이는 판이라 위에서 내려다보는 3인칭에서는 보이지 않고 앉아서 올려다볼 때만 보임
+// 아래만 보이는 판. 이보다 높은 눈에서는 사라져 안이 들여다보임
 function buildCeiling(kit: ShapeKit, map: PlaceMap, group: Group) {
   const floor = span(map.floor);
   const plane = kit.track(new PlaneGeometry(floor.x + WALL_THICKNESS * 2, floor.z + WALL_THICKNESS * 2));
@@ -309,7 +309,8 @@ export function createPlaceView(map: PlaceMap): PlaceView {
 
   return {
     group,
-    background: map.walled ? TOY_COLORS.ground : TOY_COLORS.sky,
+    // 천장 판 너머 빈 곳도 천장처럼 보이도록
+    background: map.walled ? PALETTE.ceiling : TOY_COLORS.sky,
     setSeeThrough,
     seeThroughCandidates: [...meshesOf.values()].flat(),
     prewarm: (compile) => {

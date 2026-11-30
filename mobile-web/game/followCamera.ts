@@ -1,10 +1,10 @@
 import { HEAD_TOP } from "./bodyScale";
 
 // 3인칭 따라가기 카메라의 자리. 화면 코드의 카메라와 이 계산이 같은 값을 씀
-export const FOLLOW_HEIGHT = 12;
-export const FOLLOW_BACK = 10;
-export const FOLLOW_LOOK_AHEAD = 3.5;
-export const FOLLOW_LOOK_HEIGHT = 1;
+export const FOLLOW_HEIGHT = 4.6;
+export const FOLLOW_BACK = 9;
+export const FOLLOW_LOOK_AHEAD = 4;
+export const FOLLOW_LOOK_HEIGHT = 3;
 export const FOLLOW_FOV_DEGREES = 58;
 
 const EDGE_MARGIN = 0.8;

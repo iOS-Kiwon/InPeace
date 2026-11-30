@@ -40,18 +40,18 @@ describe("장난감 색표", () => {
     }
   });
 
-  it("피부색은 따뜻한 중간 밝기", () => {
+  it("피부색은 따뜻한 밝은 톤", () => {
     expect(hue(BODY_COLORS.skin)).toBeGreaterThanOrEqual(15);
     expect(hue(BODY_COLORS.skin)).toBeLessThanOrEqual(45);
-    expect(lightness(BODY_COLORS.skin)).toBeGreaterThanOrEqual(0.3);
-    expect(lightness(BODY_COLORS.skin)).toBeLessThanOrEqual(0.85);
+    expect(lightness(BODY_COLORS.skin)).toBeGreaterThanOrEqual(0.7);
+    expect(lightness(BODY_COLORS.skin)).toBeLessThanOrEqual(0.88);
   });
 
-  it("머리카락·눈·입·신발은 피부보다 어둡고, 볼은 피부보다 밝은 분홍", () => {
+  it("머리카락·눈·입·신발은 피부보다 어둡고, 볼은 피부보다 진한 분홍", () => {
     const darker = ["hairBlack", "hairBrown", "hairChestnut", "hairGrey", "eye", "mouth", "shoe"] as const;
     for (const key of darker) expect(lightness(BODY_COLORS[key]), key).toBeLessThan(lightness(BODY_COLORS.skin));
     for (const key of ["eye", "shoe"] as const) expect(lightness(BODY_COLORS[key]), key).toBeLessThanOrEqual(0.3);
-    expect(lightness(BODY_COLORS.cheek)).toBeGreaterThan(lightness(BODY_COLORS.skin));
+    expect(chroma(BODY_COLORS.cheek) - chroma(BODY_COLORS.skin)).toBeGreaterThanOrEqual(0.1);
     expect(hue(BODY_COLORS.cheek)).toBeLessThanOrEqual(15);
   });
 

@@ -9,7 +9,8 @@ import {
 } from "./followCamera";
 import { HEAD_TOP } from "./bodyScale";
 import { createSession, followRangeOf } from "./session";
-import { WORLD, isWalkable, type PlaceId } from "./worldMap";
+import { COURTYARD_START, WORLD, isWalkable, type PlaceId } from "./worldMap";
+import { pieceBox, propArt } from "./art/courtyardLayout";
 
 type V = [number, number, number];
 const sub = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -57,6 +58,29 @@ describe("3인칭 따라가기 카메라", () => {
       });
     }
   }
+
+  it("앞마당 시작 자리에서 종탑 꼭대기 십자가가 화면 안이고, 캐릭터는 카메라 쪽을 봄", () => {
+    const map = WORLD.COURTYARD;
+    const facade = map.props.find((prop) => prop.kind === "CHURCH_FACADE")!;
+    const top = propArt(map, facade)
+      .map(pieceBox)
+      .reduce((best, box) => (box.max[1] > best.max[1] ? box : best));
+    const cross: V = [(top.min[0] + top.max[0]) / 2, top.max[1], (top.min[2] + top.max[2]) / 2];
+    const { position, facing } = COURTYARD_START;
+    const range = followRangeOf(createSession());
+    for (const [w, h] of [[390, 844], [844, 390], [360, 640], [430, 932]]) {
+      const aspect = w / h;
+      const cx = followCameraX(position.x, range, aspect);
+      const eye: V = [cx, FOLLOW_HEIGHT, position.z + FOLLOW_BACK];
+      const target: V = [cx, FOLLOW_LOOK_HEIGHT, position.z - FOLLOW_LOOK_AHEAD];
+      const [nx, ny] = project(eye, target, cross, aspect);
+      expect(Math.abs(nx), `${w}x${h}`).toBeLessThan(0.9);
+      // 위쪽 안내 띠에 가리지 않을 만큼 아래
+      expect(ny, `${w}x${h}`).toBeLessThan(0.85);
+      expect(ny, `${w}x${h}`).toBeGreaterThan(0);
+      expect(facing.x * (eye[0] - position.x) + facing.z * (eye[2] - position.z)).toBeGreaterThan(0);
+    }
+  });
 
   it("범위 안에서는 범위대로, 범위 밖 멀리 가면 캐릭터를 따라감", () => {
     const range = { minX: 0, maxX: 0 };
