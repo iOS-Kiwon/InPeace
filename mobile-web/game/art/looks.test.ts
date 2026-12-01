@@ -50,6 +50,12 @@ describe("사람 모습", () => {
     }
   });
 
+  it("수염은 사제만 있고, 사제 머리와 수염은 갈색", () => {
+    expect(allLooks.filter((look) => look.beard)).toEqual([PRIEST_LOOK]);
+    expect(PRIEST_LOOK.hairColor).toBe("hairBrown");
+    for (const seat of npcSeats) expect(lookOf("CONGREGATION", seat.id).beard, seat.id).toBeUndefined();
+  });
+
   it("독서자는 미사 전 신자석에 앉아 있을 때와 독서할 때 같은 모습", () => {
     expect(lookOf("CONGREGATION", READER_SEAT_ID)).toBe(READER_LOOK);
     expect(lookOf("READER", READER_SEAT_ID)).toBe(READER_LOOK);

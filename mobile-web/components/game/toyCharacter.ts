@@ -1,6 +1,9 @@
 import {
   Bone,
   BufferAttribute,
+  CapsuleGeometry,
+  CatmullRomCurve3,
+  TubeGeometry,
   Group,
   Skeleton,
   SkinnedMesh,
@@ -20,13 +23,32 @@ import type { ToyColor } from "./palette";
 import { ball, capsule, toyMesh, toyVertexMaterial } from "./toyKit";
 import { vestmentPieces } from "./vestments";
 
-export const BONE_NAMES = [
+type Side = "R" | "L";
+// TOY_BODY.arm.segments와 같은 개수
+type RightLink = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
+export type BoneName =
+  | "body"
+  | "torso"
+  | "head"
+  | `armR${RightLink}`
+  | "armL0"
+  | `hand${Side}`
+  | `thigh${Side}`
+  | `shin${Side}`
+  | `shoulder${Side}`
+  | `shoulderLift${Side}`;
+
+// 동작 때 휘는 오른팔은 어깨에서 손까지 같은 길이로 나눈 마디 뼈들. 늘 곧은 왼팔은 뼈 하나
+const RIGHT_ARM = Array.from({ length: TOY_BODY.arm.segments }, (_, k) => `armR${k}` as BoneName);
+export const armBones = (side: Side): BoneName[] => (side === "R" ? RIGHT_ARM : ["armL0"]);
+
+export const BONE_NAMES: BoneName[] = [
   "body",
   "torso",
   "head",
-  "armR",
+  ...armBones("R"),
   "handR",
-  "armL",
+  ...armBones("L"),
   "handL",
   "thighR",
   "shinR",
@@ -36,10 +58,9 @@ export const BONE_NAMES = [
   "shoulderL",
   "shoulderLiftR",
   "shoulderLiftL",
-] as const;
-export type BoneName = (typeof BONE_NAMES)[number];
+];
 
-// 팔다리 뼈는 기본 자세에서 아래(-y)로 뻗음. 팔 뼈는 몸 뼈 바로 아래에 두고 매 프레임 자리와 방향을 정하며, 손 뼈는 팔 끝에 붙어 함께 돎
+// 팔다리 뼈는 기본 자세에서 아래(-y)로 뻗음. 팔 마디와 손 뼈는 몸 뼈 바로 아래에 두고 매 프레임 자리와 방향을 정함
 export const LIMB_AXIS = new Vector3(0, -1, 0);
 
 export type ToyCharacter = {
@@ -50,7 +71,8 @@ export type ToyCharacter = {
   dispose: () => void;
 };
 
-type Piece = { mesh: Mesh; bone: BoneName; pull?: boolean };
+// chain이면 정점마다 어깨에서 잰 거리로 이웃한 오른팔 마디 둘에 나눠 묶음
+type Piece = { mesh: Mesh; bone: BoneName; pull?: boolean; chain?: boolean };
 
 // 어깨를 들 때 쉬는 어깨 둘레의 몸통과 덧입은 옷을 함께 끌어 팔이 몸통에서 떨어져 보이지 않게 함
 // 앞으로 옮기는 몫은 앞면으로 갈수록 줄여 가슴 앞면이 함께 끌려 나오지 않게 하고, 줄이는 폭은 넓게 잡아 끌린 면이 접히지 않게 함
@@ -95,6 +117,17 @@ function faceDot(color: ToyColor, x: number, y: number, radius: Triple): Mesh {
   );
   dot.rotation.set(-Math.asin(normal[1]), Math.atan2(normal[0], normal[2]), 0, "YXZ");
   return dot;
+}
+
+// 얼굴 겉면을 따라 도는 고리. 관 굵기의 sink만큼 얼굴 속에 묻어 납작하게 붙어 보이게 함
+function beardRing(color: ToyColor): Mesh {
+  const { center, radius, tube, sink } = face.beard;
+  const points = Array.from({ length: 32 }, (_, i) => {
+    const angle = (i / 32) * Math.PI * 2;
+    const { point, normal } = frontSurface(head, center[0] + radius[0] * Math.cos(angle), center[1] + radius[1] * Math.sin(angle));
+    return new Vector3(point[0] - normal[0] * tube * sink, point[1] - normal[1] * tube * sink, point[2] - normal[2] * tube * sink);
+  });
+  return toyMesh(new TubeGeometry(new CatmullRomCurve3(points, true), 64, tube, 8, true), color, [0, 0, 0]);
 }
 
 function hairPieces(look: Look): Mesh[] {
@@ -148,12 +181,17 @@ function piecesOf(look: Look): Piece[] {
 
   for (const [side, suffix] of [[1, "L"], [-1, "R"]] as const) {
     const shoulder = mirror(arm.shoulder, side);
+    const radius = arm.radius * build.arm;
+    const center: Triple = [shoulder[0], shoulder[1] - arm.length / 2, shoulder[2]];
     pieces.push(
-      // 어깨에서 손 가운데까지 곧은 막대 하나. 아래 끝은 손 공 안에 묻힘
-      {
-        mesh: capsule(look.shirt, arm.radius * build.arm, arm.length, [shoulder[0], shoulder[1] - arm.length / 2, shoulder[2]], { segments: [...SEGMENTS.limb] }),
-        bone: `arm${suffix}`,
-      },
+      // 어깨에서 손 가운데까지 관 하나. 아래 끝은 손 공 안에 묻힘. 휘는 오른팔은 마디마다 고리를 두 줄 넣어 휘어도 단면이 둥긂
+      suffix === "R"
+        ? {
+            mesh: toyMesh(new CapsuleGeometry(radius, arm.length, SEGMENTS.limb[0], SEGMENTS.limb[1], arm.segments * 2), look.shirt, center),
+            bone: "armR0",
+            chain: true,
+          }
+        : { mesh: capsule(look.shirt, radius, arm.length, center, { segments: [...SEGMENTS.limb] }), bone: "armL0" },
       {
         mesh: ball("skin", HAND_RADIUS, [shoulder[0], shoulder[1] - arm.length, shoulder[2]], { segments: [...SEGMENTS.hand] }),
         bone: `hand${suffix}`,
@@ -180,6 +218,7 @@ function piecesOf(look: Look): Piece[] {
     );
   }
 
+  if (look.beard) pieces.push({ mesh: beardRing(look.hairColor), bone: "head" });
   if (look.vestment) pieces.push(...vestmentPieces(look.vestment).map((piece): Piece => ({ ...piece, pull: true })));
   return pieces;
 }
@@ -201,7 +240,7 @@ function shoulderPull(px: number, py: number, pz: number, side: number): { near:
 }
 
 // 조각마다 자리를 굳히고 색과 뼈 번호를 정점에 담음. 조각 geometry는 결과에 옮겨 담은 뒤 해제
-function bakePiece({ mesh, bone, pull }: Piece): BufferGeometry {
+function bakePiece({ mesh, bone, pull, chain }: Piece): BufferGeometry {
   mesh.updateMatrix();
   const geometry = (mesh.geometry as BufferGeometry).clone();
   (mesh.geometry as BufferGeometry).dispose();
@@ -216,18 +255,40 @@ function bakePiece({ mesh, bone, pull }: Piece): BufferGeometry {
   const weights = new Float32Array(count * 4);
   const boneIndex = BONE_NAMES.indexOf(bone);
   const position = geometry.getAttribute("position");
+  const links = [...RIGHT_ARM, "handR" as const].map((name) => BONE_NAMES.indexOf(name));
+  const pullBones = {
+    L: { shoulder: BONE_NAMES.indexOf("shoulderL"), lift: BONE_NAMES.indexOf("shoulderLiftL") },
+    R: { shoulder: BONE_NAMES.indexOf("shoulderR"), lift: BONE_NAMES.indexOf("shoulderLiftR") },
+  };
   for (let k = 0; k < count; k++) {
-    colors.set([r, g, b], k * 3);
+    colors[k * 3] = r;
+    colors[k * 3 + 1] = g;
+    colors[k * 3 + 2] = b;
     indices[k * 4] = boneIndex;
     weights[k * 4] = 1;
+    if (chain) {
+      // 마디 가운데 사이를 직선으로 섞음. 맨 끝은 손 뼈로 이어짐
+      const along = (arm.shoulder[1] - position.getY(k)) / (arm.length / arm.segments) - 0.5;
+      const at = Math.min(links.length - 2, Math.max(0, Math.floor(along)));
+      const blend = Math.min(1, Math.max(0, along - at));
+      indices[k * 4] = links[at];
+      indices[k * 4 + 1] = links[at + 1];
+      weights[k * 4] = 1 - blend;
+      weights[k * 4 + 1] = blend;
+      continue;
+    }
     if (!pull) continue;
     // 두 어깨 둘레는 겹치지 않으므로 가까운 쪽 하나만 섞음
     const x = position.getX(k);
-    const [suffix, side] = x >= 0 ? (["L", 1] as const) : (["R", -1] as const);
+    const suffix = x >= 0 ? "L" : "R";
+    const side = x >= 0 ? 1 : -1;
     const { near, forward } = shoulderPull(x, position.getY(k), position.getZ(k), side);
     if (near === 0) continue;
-    indices.set([boneIndex, BONE_NAMES.indexOf(`shoulder${suffix}`), BONE_NAMES.indexOf(`shoulderLift${suffix}`)], k * 4);
-    weights.set([1 - near, near * forward, near * (1 - forward)], k * 4);
+    indices[k * 4 + 1] = pullBones[suffix].shoulder;
+    indices[k * 4 + 2] = pullBones[suffix].lift;
+    weights[k * 4] = 1 - near;
+    weights[k * 4 + 1] = near * forward;
+    weights[k * 4 + 2] = near * (1 - forward);
   }
   geometry.setAttribute("color", new BufferAttribute(colors, 3));
   geometry.setAttribute("skinIndex", new Uint16BufferAttribute(indices, 4));
@@ -252,8 +313,8 @@ function restBones(): Record<BoneName, Bone> {
   place("head", neck);
   for (const [side, suffix] of [[1, "L"], [-1, "R"]] as const) {
     const shoulder = mirror(arm.shoulder, side);
-    place(`arm${suffix}`, shoulder);
-    place(`hand${suffix}`, [0, -arm.length, 0], bones[`arm${suffix}`]);
+    armBones(suffix).forEach((name, k) => place(name, [shoulder[0], shoulder[1] - (arm.length / arm.segments) * k, shoulder[2]]));
+    place(`hand${suffix}`, [shoulder[0], shoulder[1] - arm.length, shoulder[2]]);
     place(`shoulder${suffix}`, [0, 0, 0]);
     place(`shoulderLift${suffix}`, [0, 0, 0]);
     const hip = mirror(leg.hip, side);

@@ -15,11 +15,15 @@ export const TOY_BODY = {
   arm: {
     // 몸통 옆면 바로 안쪽. 팔 위 끝이 몸통 윤곽 밖으로 혹처럼 튀어나오지 않음
     shoulder: [0.15, 0.6, 0] as Triple,
-    // 손을 얼굴까지 올릴 때 어깨를 이만큼 앞위로 옮겨 곧은 팔이 얼굴을 뚫지 않고 이마 앞에 닿게 함
+    // 손을 이마까지 올릴 때 어깨를 이만큼 앞위로 옮겨 짧은 팔로도 손이 닿게 함
     raisedShoulder: [0.2, 0.71, 0.18] as Triple,
     // 어깨에서 손 가운데까지
-    length: 0.34,
+    length: 0.38,
     radius: 0.045,
+    // 동작 중 휘는 팔의 원호 반지름. 어깨와 손이 가까우면 거리에 맞춰 줄어듦. 팔 굵기보다 커야 안쪽이 접히지 않음
+    bendRadius: 0.07,
+    // 휘는 팔을 나누는 마디 수. 마디 사이 꺾임이 작을수록 굵기가 고르게 유지됨
+    segments: 12,
     // 가만히 설 때 몸 옆으로 벌어지는 각도(rad)
     spread: 0.36,
   },
@@ -28,6 +32,8 @@ export const TOY_BODY = {
     eye: { x: 0.085, y: 0.89, radius: [0.026, 0.034, 0.014] as Triple },
     mouth: { y: 0.815, radius: [0.03, 0.012, 0.01] as Triple },
     cheek: { x: 0.15, y: 0.845, radius: [0.042, 0.026, 0.012] as Triple },
+    // 얼굴 겉면에 그린 듯 붙은 가는 고리. 위 테는 입 바로 위, 입은 고리 위쪽 1/3 높이
+    beard: { center: [0, 0.795] as [number, number], radius: [0.062, 0.06] as [number, number], tube: 0.005, sink: 0.3 },
   },
 };
 

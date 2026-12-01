@@ -3,7 +3,7 @@ import { Color, DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3, type Bu
 import { describe, expect, it, vi } from "vitest";
 import { CONGREGATION_LOOKS, PLAYER_LOOK, PRIEST_LOOK, READER_LOOK, lookOf, type Look } from "@/game/art/looks";
 import { TOY_COLORS, type ToyColor } from "@/game/art/toyPalette";
-import { TOUCH_SPOTS } from "@/game/bodyScale";
+import { CLOTH_THICKNESS, TOUCH_SPOTS, frontSurface } from "@/game/bodyScale";
 import { TOY_BODY, type Ellipsoid } from "@/game/art/toyBody";
 import { startMass, stepMass } from "@/game/massDirector";
 import { actorPoses, gestureCameraOf, pewStandSpot } from "@/game/massStaging";
@@ -11,11 +11,11 @@ import { WORLD } from "@/game/worldMap";
 import { GESTURE_KEYFRAMES, type BodySpot, type GestureKind } from "@/game/massScript";
 import { createCharacterView, type CharacterView } from "./characterView";
 import { createPlaceView } from "./placeView";
-import { BONE_NAMES } from "./toyCharacter";
+import { BONE_NAMES, armBones } from "./toyCharacter";
 
-// 곧은 팔은 몸을 정확히 짚지 않고 그 부위 쪽으로 손을 가져가는 시늉을 함. 그린 몸에서 직접 확인함
-// 짚는 곳 좌표 계산(bodyScale)을 쓰지 않고, 그린 몸의 눈·입·몸통 정점에서 뽑은 기준과 손 뼈 자리를 봄
-// 시연 카메라가 거의 정면이므로 "그 부위 쪽"은 정면에서 본 자리(x, y)와 몸 앞쪽(+z)으로 판정함
+// 오른팔은 동작 때만 휘어 손을 그 부위에 실제로 댐. 그린 몸에서 직접 확인함
+// 자리는 짚는 곳 좌표 계산(bodyScale)을 쓰지 않고 그린 몸의 눈·입·몸통 정점에서 뽑은 기준으로, 닿음은 몸 타원체 겉면까지 거리로 봄
+// 시연 카메라가 거의 정면이므로 자리는 정면에서 본 자리(x, y)로 판정함
 
 type Row = {
   role: string;
@@ -36,28 +36,30 @@ const ROLES: Array<[string, Look]> = [
   ...CONGREGATION_LOOKS.map((look, i): [string, Look] => [`congregation-${i}`, look]),
 ];
 const ARM_BONES = new Set(BONE_NAMES.map((name, i) => [name, i] as const).filter(([name]) => /^(arm|hand)/.test(name)).map(([, i]) => i));
-const ARM_BONE = BONE_NAMES.indexOf("armR");
+const ARM_CHAIN = new Set(armBones("R").map((name) => BONE_NAMES.indexOf(name)));
 const HAND_BONE = BONE_NAMES.indexOf("handR");
 const HEAD_BONE = BONE_NAMES.indexOf("head");
 const TORSO_BONE = BONE_NAMES.indexOf("torso");
 const touch = new Set<BodySpot>(TOUCH_SPOTS);
 const FPS = 60;
-// 손 공 겉면과 머리·몸통 겉면 사이 최대 거리. 주 판정은 정면에서 본 자리이고 이것은 손이 몸에서 떨어져 떠 보이지 않는지만 봄
-// 성호의 이마는 분명히 닿아 보여야 하므로 가장 가깝게
-const SIGN_FOREHEAD_GAP = 0.04;
-// 얼굴은 손 하나 너비 안이면 얼굴에 댄 것으로 보임
-const FACE_GAP = 2 * TOY_BODY.hand.radius;
-// 곧은 팔은 가슴과 같은 쪽 어깨 바로 앞까지 굽혀 오지 못해 손이 앞으로 나옴. 몸통 반폭 안이면 정면·옆에서 몸 앞에 든 손으로 보임
-const TORSO_GAP = TOY_BODY.torso.radius[0];
+// 짚는 단계의 손 공은 겉면(몸통은 덧입은 옷 겉면)에 닿아야 함. 마디로 나눈 관과 둥근 겉면의 정점 간격 몫만큼 뜨거나 묻혀도 됨
+const TOUCH_TOLERANCE = 0.01;
 // 팔·손이 머리·몸통 겉면 안으로 들어가도 되는 깊이
 const SINK_LIMIT = 0.03;
+// 손 공이 머리 겉면 안으로 들어가도 되는 깊이. 머리 정점 간격 몫만 둠
+const HAND_HEAD_SINK = 0.01;
+// 손·팔이 수염 관과 겹쳐도 되는 깊이. 관 반지름보다 작아야 고리 선이 끊겨 보이지 않음
+const BEARD_SINK = 0.005;
 // 팔은 몸통 속 어깨에서 나와 둥근 배 옆면을 따라 내려오므로 쉬는 자세에서도 몸통에 묻힌 데가 있음
 // 몸통은 팔 축의 같은 자리가 쉬는 자세(선 채 가만히)보다 이만큼 넘게 더 묻히면 뚫은 것. 머리·엉덩이·손 공은 SINK_LIMIT로 봄
 const REST_SINK_MARGIN = 0.01;
 const ARM_SAMPLES = 40;
-// 짚는 단계의 손 가운데가 이보다 앞(+z)이어야 몸 앞
-const FRONT_MIN = 0.1;
-// 한 프레임(1/60초)에 손이 옮겨 가는 최대 거리
+// 평소 팔 마디 사이 꺾임 한도(rad). 이보다 작으면 곧은 막대로 보임
+const STRAIGHT_LIMIT = 0.01;
+// 휘는 동안 관 고리 하나의 가장 굵은 곳과 가는 곳 비, 쉬는 굵기에서 벗어나도 되는 비
+const ROUND_LIMIT = 1.15;
+const THICKNESS_LIMIT = 0.1;
+// 한 프레임(1/60초)에 팔 관 가운데 선의 점(어깨, 마디, 손)이 옮겨 가는 최대 거리
 const STEP_LIMIT = 0.09;
 // 한 눈이 이만큼 넘게 가려지면 가린 것
 const EYE_COVERED = 0.5;
@@ -131,13 +133,12 @@ function marksOf(view: CharacterView, mesh: SkinnedMesh, look: Look): Marks {
     if (bone === HEAD_BONE && isColor(mesh, k, "skin")) head.push(local(k));
     if (bone === TORSO_BONE && isColor(mesh, k, look.shirt)) torso.push(local(k));
     if (bone === HAND_BONE) hand.push(local(k));
-    if (bone === ARM_BONE) arm.push(local(k));
+    if (ARM_CHAIN.has(bone)) arm.push(local(k));
   }
   const mean = (points: Vector3[]) => points.reduce((sum, each) => sum.add(each), new Vector3()).divideScalar(points.length);
   const torsoTop = Math.max(...torso.map((each) => each.y));
   const handCenter = body.worldToLocal(view.group.getObjectByName("handR")!.getWorldPosition(new Vector3()));
-  const armBone = view.group.getObjectByName("armR")!;
-  const shoulder = body.worldToLocal(armBone.getWorldPosition(new Vector3()));
+  const shoulder = body.worldToLocal(view.group.getObjectByName("armR0")!.getWorldPosition(new Vector3()));
   const axis = handCenter.clone().sub(shoulder).normalize();
   const fromAxis = (each: Vector3) => {
     const offset = each.clone().sub(shoulder);
@@ -184,13 +185,15 @@ function anchorOf(spot: BodySpot, marks: Marks): [number, number] {
 
 const partOf = (spot: BodySpot) => (spot.startsWith("FOREHEAD") ? "FOREHEAD" : spot.startsWith("LIPS") ? "LIPS" : spot.startsWith("CHEST") ? "CHEST" : spot);
 
-type Judged = { rows: Row[]; sinks: string[]; jumps: string[]; closest: string[] };
+type Judged = { rows: Row[]; sinks: string[]; jumps: string[]; closest: string[]; bent: string[]; uneven: string[] };
 
 function judge(role: string, look: Look, sit: number): Judged {
   const rows: Row[] = [];
   const sinks: string[] = [];
   const jumps: string[] = [];
   const closest: string[] = [];
+  const bent: string[] = [];
+  const uneven: string[] = [];
   const view = createCharacterView(look);
   const mesh = meshOf(view);
   const ray = new Raycaster();
@@ -208,13 +211,47 @@ function judge(role: string, look: Look, sit: number): Judged {
     const { center, radius } = TOY_BODY.head;
     return { center: [center[0], center[1] + lift, center[2]], radius };
   };
-  // 팔 축 위 점마다 몸통에 묻힌 깊이. 0은 어깨, ARM_SAMPLES는 손 가운데
-  const torsoDepths = (side: string): number[] => {
-    view.group.updateMatrixWorld(true);
-    const shoulder = local(view.group.getObjectByName(`arm${side}`)!);
-    const hand = local(view.group.getObjectByName(`hand${side}`)!);
-    return Array.from({ length: ARM_SAMPLES + 1 }, (_, i) => marks.armRadius - signedDistance(shoulder.clone().lerp(hand, i / ARM_SAMPLES), TOY_BODY.torso));
+  // 수염 고리 가운데 선. 수염은 머리 겉면으로 봄
+  const beard = look.beard
+    ? Array.from({ length: 64 }, (_, i) => {
+        const { center, radius } = TOY_BODY.face.beard;
+        const angle = (i / 64) * Math.PI * 2;
+        return new Vector3(...frontSurface(TOY_BODY.head, center[0] + radius[0] * Math.cos(angle), center[1] + radius[1] * Math.sin(angle)).point);
+      })
+    : [];
+  const beardDepth = (at: Vector3, radius: number): number => {
+    const lift = headBone.position.y - TOY_BODY.neck[1];
+    const nearest = Math.min(...beard.map((each) => each.distanceTo(at.clone().setY(at.y - lift))));
+    return radius + TOY_BODY.face.beard.tube - nearest;
   };
+  // 팔 관 가운데 선. 마디 뼈 자리와 손 뼈 자리
+  const armLine = (side: "R" | "L"): Vector3[] => {
+    view.group.updateMatrixWorld(true);
+    return [...armBones(side), `hand${side}`].map((name) => local(view.group.getObjectByName(name)!));
+  };
+  // 가운데 선을 길이로 고르게 나눈 ARM_SAMPLES + 1개 점. 0은 어깨, 끝은 손 가운데
+  const armSamples = (side: "R" | "L"): Vector3[] => {
+    const line = armLine(side);
+    const lengths = line.slice(1).map((each, i) => each.distanceTo(line[i]));
+    const total = lengths.reduce((sum, each) => sum + each, 0);
+    return Array.from({ length: ARM_SAMPLES + 1 }, (_, i) => {
+      let rest = (total * i) / ARM_SAMPLES;
+      let k = 0;
+      while (k < lengths.length - 1 && rest > lengths[k]) rest -= lengths[k++];
+      return line[k].clone().lerp(line[k + 1], Math.min(1, rest / lengths[k]));
+    });
+  };
+  // 오른팔 마디 사이 꺾임 중 가장 큰 것(rad). 왼팔은 뼈 하나라 늘 곧음
+  const sharpest = (side: "R"): number => {
+    const line = armLine(side);
+    let worst = 0;
+    for (let k = 1; k < line.length - 1; k++) {
+      worst = Math.max(worst, line[k].clone().sub(line[k - 1]).angleTo(line[k + 1].clone().sub(line[k])));
+    }
+    return worst;
+  };
+  // 팔 축 위 점마다 몸통에 묻힌 깊이
+  const torsoDepths = (side: "R" | "L"): number[] => armSamples(side).map((at) => marks.armRadius - signedDistance(at, TOY_BODY.torso));
   for (let i = 0; i < FPS; i++) {
     view.setPose({ x: 0, z: 0 }, facing, "IDLE", 0, null);
     view.animate(1 / FPS);
@@ -228,20 +265,50 @@ function judge(role: string, look: Look, sit: number): Judged {
       if (over > worst.depth) worst = { depth: over, where };
     };
     for (const side of ["R", "L"] as const) {
-      const shoulder = local(view.group.getObjectByName(`arm${side}`)!);
-      const hand = local(view.group.getObjectByName(`hand${side}`)!);
+      const samples = armSamples(side);
+      const hand = samples[ARM_SAMPLES];
       const torso = torsoDepths(side);
       for (let i = 0; i <= ARM_SAMPLES; i++) {
-        const at = shoulder.clone().lerp(hand, i / ARM_SAMPLES);
+        const at = samples[i];
         note(marks.armRadius - signedDistance(at, headNow()) - SINK_LIMIT, `arm${side}->head`);
+        if (beard.length) note(beardDepth(at, marks.armRadius) - BEARD_SINK, `arm${side}->beard`);
         note(marks.armRadius - signedDistance(at, TOY_BODY.hips) - SINK_LIMIT, `arm${side}->hips`);
         note(torso[i] - Math.max(SINK_LIMIT, rest[side][i] + REST_SINK_MARGIN), `arm${side}->torso`);
       }
-      for (const [name, shape] of [["head", headNow()], ["torso", TOY_BODY.torso], ["hips", TOY_BODY.hips]] as const) {
+      note(marks.handRadius - signedDistance(hand, headNow()) - HAND_HEAD_SINK, `hand${side}->head`);
+      for (const [name, shape] of [["torso", TOY_BODY.torso], ["hips", TOY_BODY.hips]] as const) {
         note(marks.handRadius - signedDistance(hand, shape) - SINK_LIMIT, `hand${side}->${name}`);
       }
+      if (beard.length) note(beardDepth(hand, marks.handRadius) - BEARD_SINK, `hand${side}->beard`);
     }
     return worst;
+  };
+  // 오른팔 관을 쉬는 자세 높이가 같은 정점끼리 고리로 묶음. 양 끝 둥근 마개는 빼고 굵기가 다 찬 고리만
+  const armRadius = TOY_BODY.arm.radius * (look.build === "STOUT" ? 1.08 : 1);
+  const rings = (() => {
+    const position = mesh.geometry.getAttribute("position");
+    const byHeight = new Map<number, number[]>();
+    for (let k = 0; k < position.count; k++) {
+      if (!ARM_CHAIN.has(boneOf(mesh, k))) continue;
+      const restRadius = Math.hypot(position.getX(k) + TOY_BODY.arm.shoulder[0], position.getZ(k) - TOY_BODY.arm.shoulder[2]);
+      if (Math.abs(restRadius - armRadius) > 1e-4) continue;
+      const key = Math.round(position.getY(k) * 1e4);
+      byHeight.set(key, [...(byHeight.get(key) ?? []), k]);
+    }
+    return [...byHeight.values()].filter((ring) => ring.length >= 8);
+  })();
+  const thicknessProblem = (): string => {
+    view.group.updateMatrixWorld(true);
+    for (const ring of rings) {
+      const points = ring.map((k) => mesh.getVertexPosition(k, new Vector3()).applyMatrix4(mesh.matrixWorld));
+      const center = points.reduce((sum, each) => sum.add(each), new Vector3()).divideScalar(points.length);
+      const radii = points.map((each) => each.distanceTo(center));
+      const [thin, thick] = [Math.min(...radii), Math.max(...radii)];
+      const mean = radii.reduce((sum, each) => sum + each, 0) / radii.length;
+      if (thick / thin > ROUND_LIMIT) return `고리가 찌그러짐 ${(thick / thin).toFixed(2)}`;
+      if (Math.abs(mean / armRadius - 1) > THICKNESS_LIMIT) return `굵기가 ${(mean / armRadius).toFixed(2)}배`;
+    }
+    return "";
   };
   // 손 공 겉면에서 머리·몸통 겉면까지 거리
   const gapOf = (hand: Vector3): number =>
@@ -268,6 +335,8 @@ function judge(role: string, look: Look, sit: number): Judged {
       view.setPose({ x: 0, z: 0 }, facing, gait, sit, null);
       view.animate(1 / FPS);
       if (f < FPS || f % 2 === 1) continue;
+      const bend = sharpest("R");
+      if (bend > STRAIGHT_LIMIT) bent.push(`${role} sit=${sit} ${gait} t=${(f / FPS).toFixed(2)} armR ${bend.toFixed(3)}`);
       const worst = deepest();
       if (worst.depth > 0) sinks.push(`${role} sit=${sit} ${gait} t=${(f / FPS).toFixed(2)} ${worst.where} 한도보다 ${worst.depth.toFixed(3)}`);
     }
@@ -279,20 +348,32 @@ function judge(role: string, look: Look, sit: number): Judged {
       view.animate(1 / FPS);
     }
     const frames = GESTURE_KEYFRAMES[kind];
-    // 동작 전체를 1/60초씩 흘리며 묻힘과 손 튐을 봄
+    // 동작 전체와 끝난 뒤 쉬는 팔로 돌아오는 동안을 1/60초씩 흘리며 묻힘과 팔 튐을 봄
     const end = frames[frames.length - 1].at + 0.3;
-    let last: Vector3 | null = null;
-    for (let f = 0; f <= end * FPS; f++) {
-      view.setPose({ x: 0, z: 0 }, facing, "IDLE", sit, { kind, seconds: f / FPS });
+    const back = end + 0.6;
+    let last: Vector3[] | null = null;
+    for (let f = 0; f <= back * FPS; f++) {
+      view.setPose({ x: 0, z: 0 }, facing, "IDLE", sit, f <= end * FPS ? { kind, seconds: f / FPS } : null);
       view.animate(1 / FPS);
-      view.group.updateMatrixWorld(true);
-      const hand = local(handBone);
-      if (last && hand.distanceTo(last) > STEP_LIMIT) jumps.push(`${role} sit=${sit} ${kind} t=${(f / FPS).toFixed(2)} ${hand.distanceTo(last).toFixed(3)}`);
-      last = hand;
+      const line = armLine("R");
+      if (last) {
+        const step = Math.max(...line.map((each, i) => each.distanceTo(last![i])));
+        if (step > STEP_LIMIT) jumps.push(`${role} sit=${sit} ${kind} t=${(f / FPS).toFixed(2)} ${step.toFixed(3)}`);
+      }
+      last = line;
+      if (f % 6 === 0) {
+        const problem = thicknessProblem();
+        if (problem) uneven.push(`${role} sit=${sit} ${kind} t=${(f / FPS).toFixed(2)} ${problem}`);
+      }
       if (f % 2 === 0) {
         const worst = deepest();
         if (worst.depth > 0) sinks.push(`${role} sit=${sit} ${kind} t=${(f / FPS).toFixed(2)} ${worst.where} 한도보다 ${worst.depth.toFixed(3)}`);
       }
+    }
+    // 돌아오며 사라진 동작 몫을 다시 채운 뒤 단계마다 세움
+    for (let i = 0; i < FPS; i++) {
+      view.setPose({ x: 0, z: 0 }, facing, "IDLE", sit, { kind, seconds: -1 });
+      view.animate(1 / FPS);
     }
     const held: Array<{ spot: BodySpot; hand: Vector3 }> = [];
     frames.forEach((frame, f) => {
@@ -304,10 +385,15 @@ function judge(role: string, look: Look, sit: number): Judged {
       const gap = gapOf(hand);
       const part = partOf(frame.spot);
       const onFace = part === "FOREHEAD" || part === "LIPS";
-      const limit = frame.spot === "FOREHEAD" ? SIGN_FOREHEAD_GAP : onFace ? FACE_GAP : TORSO_GAP;
+      const expected = onFace ? 0 : CLOTH_THICKNESS;
       const eyes = onFace ? eyeCover() : ([0, 0] as [number, number]);
       const place = placeProblem(frame.spot, hand, marks) ?? "";
-      const depth = hand.z < FRONT_MIN ? "몸 앞이 아님" : gap > limit ? `손이 ${(gap * 100).toFixed(1)}cm 떠 있음` : "";
+      const depth =
+        gap > expected + TOUCH_TOLERANCE
+          ? `손이 ${((gap - expected) * 100).toFixed(1)}cm 떠 있음`
+          : gap < expected - TOUCH_TOLERANCE
+            ? `손이 ${((expected - gap) * 100).toFixed(1)}cm 묻힘`
+            : "";
       held.push({ spot: frame.spot, hand });
       rows.push({
         role,
@@ -341,10 +427,10 @@ function judge(role: string, look: Look, sit: number): Judged {
     }
   }
   view.dispose();
-  return { rows, sinks, jumps, closest };
+  return { rows, sinks, jumps, closest, bent, uneven };
 }
 
-describe("전례 동작: 곧은 팔의 손이 그 부위 쪽으로 감", () => {
+describe("전례 동작: 휘는 오른팔의 손이 그 부위에 닿음", () => {
   const judged = ROLES.flatMap(([role, look]) => [0, 1].map((sit) => judge(role, look, sit)));
   const rows = judged.flatMap((each) => each.rows);
   if (process.env.JUDGE_REPORT) writeFileSync(process.env.JUDGE_REPORT, JSON.stringify(judged));
@@ -355,7 +441,7 @@ describe("전례 동작: 곧은 팔의 손이 그 부위 쪽으로 감", () => {
     expect(rows.length).toBe(ROLES.length * 2 * Object.values(GESTURE_KEYFRAMES).flat().filter((frame) => touch.has(frame.spot)).length);
   });
 
-  it("짚는 단계의 손이 몸 앞에 있고, 성호 이마 4cm, 얼굴 손 너비, 몸통 반폭보다 더 떨어져 뜨지 않음", () => {
+  it("짚는 단계의 손 공이 그 부위 겉면(몸통은 옷 겉면)에 1cm 안으로 닿음", () => {
     const failed = rows.filter((row) => row.depth !== "");
     expect(failed, JSON.stringify(failed.slice(0, 5))).toEqual([]);
   });
@@ -368,11 +454,19 @@ describe("전례 동작: 곧은 팔의 손이 그 부위 쪽으로 감", () => {
     expect(judged.flatMap((each) => each.closest).slice(0, 5)).toEqual([]);
   });
 
-  it("가만히·걷기·뛰기와 동작 내내 양팔과 손이 머리·엉덩이에 3cm, 몸통에 쉬는 자세보다 1cm 넘게 묻히지 않음", () => {
+  it("가만히·걷기·뛰기와 동작 내내 팔이 머리·엉덩이에 3cm, 손이 머리에 1cm, 팔이 몸통에 쉬는 자세보다 1cm, 수염에 5mm 넘게 묻히지 않음", () => {
     expect(judged.flatMap((each) => each.sinks).slice(0, 5)).toEqual([]);
   });
 
-  it("단계 사이에 손이 튀지 않고 이어서 움직임", () => {
+  it("가만히·걷기·뛰기에서 오른팔도 곧은 막대(마디 사이 꺾임 0)", () => {
+    expect(judged.flatMap((each) => each.bent).slice(0, 5)).toEqual([]);
+  });
+
+  it("오른팔이 휘는 동안 관 고리가 찌그러지지 않고 굵기가 그대로", () => {
+    expect(judged.flatMap((each) => each.uneven).slice(0, 5)).toEqual([]);
+  });
+
+  it("동작 내내와 끝나고 돌아오는 동안 팔의 어느 점도 한 프레임에 튀지 않음", () => {
     expect(judged.flatMap((each) => each.jumps).slice(0, 5)).toEqual([]);
   });
 });

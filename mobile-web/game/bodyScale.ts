@@ -34,6 +34,8 @@ export function seatedHeadTop(sit: number): number {
 export const RIGHT_SHOULDER_JOINT: Vec3 = [-arm.shoulder[0], arm.shoulder[1], arm.shoulder[2]];
 export const RAISED_RIGHT_SHOULDER: Vec3 = [-arm.raisedShoulder[0], arm.raisedShoulder[1], arm.raisedShoulder[2]];
 export const ARM_LENGTH = arm.length;
+export const ARM_BEND_RADIUS = arm.bendRadius;
+export const ARM_SEGMENTS = arm.segments;
 export const HAND_RADIUS = hand.radius;
 // 타원체 앞쪽(+z) 겉면에서 (x, y)의 점과 바깥 방향
 export function frontSurface({ center, radius }: Ellipsoid, x: number, y: number): { point: Vec3; normal: Vec3 } {
@@ -59,15 +61,14 @@ function touching(body: Ellipsoid, x: number, y: number): Vec3 {
 }
 
 const CENTER = {
-  // 오른손이 오는 쪽으로 비켜 짚어 곧은 팔이 왼눈을 가리지 않음
-  FOREHEAD: { body: head, at: [-0.075, 0.99] },
+  FOREHEAD: { body: head, at: [-0.04, 0.99] },
   LIPS: { body: head, at: [0, face.mouth.y] },
   CHEST: { body: torso, at: [0, 0.55] },
 } as const;
 // 작은 십자 획. 이마는 눈 위에서 앞머리 아래까지가 좁아 세로 획을 짧게 함
 const STROKE: Record<keyof typeof CENTER, { across: number; down: number }> = {
   FOREHEAD: { across: 0.035, down: 0.015 },
-  LIPS: { across: 0.04, down: 0.02 },
+  LIPS: { across: 0.04, down: 0.012 },
   CHEST: { across: 0.05, down: 0.035 },
 };
 const SHOULDER = { x: 0.13, y: 0.615 };

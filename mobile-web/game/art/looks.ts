@@ -12,6 +12,8 @@ export type Look = {
   shirt: ToyColor;
   pants: ToyColor;
   vestment?: Vestment;
+  // 입 둘레를 감싸는 고리 수염. 색은 머리카락과 같음
+  beard?: true;
 };
 
 export const PLAYER_LOOK: Look = { build: "SLIM", hair: "CROP", hairColor: "hairBlack", shirt: "red", pants: "blue" };
@@ -20,10 +22,11 @@ export const PLAYER_LOOK: Look = { build: "SLIM", hair: "CROP", hairColor: "hair
 export const PRIEST_LOOK: Look = {
   build: "SLIM",
   hair: "CROP",
-  hairColor: "hairGrey",
+  hairColor: "hairBrown",
   shirt: "white",
   pants: "white",
   vestment: "PRIEST",
+  beard: true,
 };
 
 export const READER_LOOK: Look = {
