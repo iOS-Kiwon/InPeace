@@ -24,6 +24,7 @@ export type BodySpot =
   | "CHEST_OUT"
   | "LEFT_SHOULDER"
   | "RIGHT_SHOULDER"
+  | "PRAY"
   | `${"FOREHEAD" | "LIPS" | "CHEST"}_${"UP" | "DOWN" | "LEFT" | "RIGHT"}`;
 
 export type Keyframe = { at: number; spot: BodySpot };
@@ -38,7 +39,7 @@ export const GESTURE_NAMES: Record<GestureKind, string> = {
   SMALL_CROSSES: "작은 십자 표시",
 };
 
-// 성호: 오른손으로 이마, 가슴, 왼쪽 어깨, 오른쪽 어깨
+// 성호: 오른손으로 이마, 가슴, 왼쪽 어깨, 오른쪽 어깨를 짚고 '아멘'에 두 손을 가슴 앞에 모음
 // 가슴 치기: 고백 기도의 "제 탓이요"에서 오른손으로 가슴을 세 번
 // 작은 십자: 엄지로 이마, 입술, 가슴에 차례로 작은 십자. 세로 획 뒤 가로 획
 export const GESTURE_KEYFRAMES: Record<GestureKind, Keyframe[]> = {
@@ -52,7 +53,9 @@ export const GESTURE_KEYFRAMES: Record<GestureKind, Keyframe[]> = {
     { at: 2.3, spot: "LEFT_SHOULDER" },
     { at: 2.7, spot: "RIGHT_SHOULDER" },
     { at: 3, spot: "RIGHT_SHOULDER" },
-    { at: 3.5, spot: "REST" },
+    { at: 3.45, spot: "PRAY" },
+    { at: 4.45, spot: "PRAY" },
+    { at: 4.95, spot: "REST" },
   ],
   BREAST_STRIKE: [
     { at: 0, spot: "REST" },

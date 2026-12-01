@@ -1,9 +1,9 @@
 import { Group, Quaternion, Vector3, type Bone } from "three";
 import type { Look } from "@/game/art/looks";
 import { TOY_BODY } from "@/game/art/toyBody";
-import { bendArm, elbowPole, gestureArm, type Vec3 } from "@/game/armReach";
+import { bendArm, elbowPole, gestureArm, prayWeight, type Side, type Vec3 } from "@/game/armReach";
 import { ARM_LENGTH, ARM_SEGMENTS, BODY_LANDMARKS, RIGHT_SHOULDER_JOINT, SEAT_SURFACE_HEIGHT, SIT_SHIFT } from "@/game/bodyScale";
-import { handAt } from "@/game/massScript";
+import { handAt, type BodySpot } from "@/game/massScript";
 import type { GestureMotion } from "@/game/massStaging";
 import type { Gait } from "@/game/session";
 import type { Vec2 } from "@/game/worldMap";
@@ -37,6 +37,8 @@ const STRIDE: Record<Gait, { hz: number; swing: number; knee: number; bounce: nu
   RUN: { hz: 4, swing: 0.85, knee: 0.9, bounce: 0.06, arm: 0.7, lean: 0.14 },
 };
 const BREATH = { hz: 0.35, scale: 0.012, head: 0.005 };
+// 합장 때 손 공을 위아래로 늘리는 몫. 1 : 1.35
+const PRAY_STRETCH = 0.35;
 const SHADOW_RADIUS = 0.3;
 const SHADOW_STRENGTH = 0.3;
 
@@ -66,7 +68,7 @@ function mix(out: Vec3, a: Vec3, b: Vec3, t: number): Vec3 {
   return out;
 }
 
-type ArmBones = { shoulder: Bone; lift: Bone; links: Bone[]; hand: Bone };
+type ArmBones = { shoulder: Bone; lift: Bone; links: Bone[]; hand: Bone; palm: Bone };
 
 // 매 프레임 쓰는 계산 칸. 프레임마다 새 객체를 만들지 않음
 const work = {
@@ -75,7 +77,6 @@ const work = {
   gestureHand: [0, 0, 0] as Vec3,
   idle: [0, 0, 0] as Vec3,
   lap: [0, 0, 0] as Vec3,
-  direction: [0, 0, 0] as Vec3,
   pole: [0, 0, 0] as Vec3,
   spot: [0, 0, 0] as Vec3,
   hand: [0, 0, 0] as Vec3,
@@ -116,7 +117,7 @@ function straightArm(shoulder: Vec3, direction: Vec3, points: Vec3[]): void {
 // 팔 마디 뼈를 관 가운데 선의 점에 두고 다음 점 쪽으로 돌림. 어깨 둘레 몸통은 쉬는 어깨(rest)에서 옮긴 만큼 끌고 감. 몸 뼈 기준
 // lift는 앞뒤로는 옮기지 않는 몫
 // 마디마다 앞 마디에서 꺾인 만큼만 더 돌려 이웃 마디끼리 축 둘레로 비틀리지 않음. 비틀리면 섞인 고리가 가늘어짐
-function placeArm(bones: ArmBones, rest: Vec3, points: Vec3[]): void {
+function placeArm(bones: ArmBones, rest: Vec3, points: Vec3[], pray: number): void {
   const { a, b, previous, turn } = work;
   const shoulder = points[0];
   bones.shoulder.position.set(shoulder[0] - rest[0], shoulder[1] - rest[1], shoulder[2] - rest[2]);
@@ -132,6 +133,9 @@ function placeArm(bones: ArmBones, rest: Vec3, points: Vec3[]): void {
   });
   bones.hand.position.set(...points[ARM_SEGMENTS]);
   bones.hand.quaternion.copy(bones.links[bones.links.length - 1].quaternion);
+  // 합장하는 만큼 손을 몸 위아래로 늘려 손끝이 위로 선 모양
+  bones.palm.position.set(...points[ARM_SEGMENTS]);
+  bones.palm.scale.y = 1 + PRAY_STRETCH * pray;
 }
 
 export function createCharacterView(look: Look): CharacterView {
@@ -139,8 +143,8 @@ export function createCharacterView(look: Look): CharacterView {
   const toy = createToyCharacter(look);
   group.add(toy.root);
   const bone = (name: BoneName) => toy.bones[name];
-  const right: ArmBones = { shoulder: bone("shoulderR"), lift: bone("shoulderLiftR"), links: armBones("R").map(bone), hand: bone("handR") };
-  const left: ArmBones = { shoulder: bone("shoulderL"), lift: bone("shoulderLiftL"), links: armBones("L").map(bone), hand: bone("handL") };
+  const right: ArmBones = { shoulder: bone("shoulderR"), lift: bone("shoulderLiftR"), links: armBones("R").map(bone), hand: bone("handR"), palm: bone("palmR") };
+  const left: ArmBones = { shoulder: bone("shoulderL"), lift: bone("shoulderLiftL"), links: armBones("L").map(bone), hand: bone("handL"), palm: bone("palmL") };
   const legs = [
     { thigh: bone("thighL"), shin: bone("shinL"), phase: 0 },
     { thigh: bone("thighR"), shin: bone("shinR"), phase: Math.PI },
@@ -195,32 +199,37 @@ export function createCharacterView(look: Look): CharacterView {
     }
   };
 
-  const animateArms = () => {
-    const { shoulder, gestureShoulder, gestureHand, idle, direction, pole, spot, hand, points } = work;
-    const swing = Math.sin(stridePhase) * stride("arm") * (1 - sitAmount);
-
-    // 왼팔은 늘 곧음. 시연 중에는 흔들지 않음
-    idleDirection(direction, 1, swing * (1 - gestureWeight), sitAmount, LEFT_SHOULDER_JOINT);
-    straightArm(LEFT_SHOULDER_JOINT, direction, points);
-    placeArm(left, LEFT_SHOULDER_JOINT, points);
-
-    // 오른팔. 평소에는 곧고, 시연 중에는 어깨를 옮기고 손을 짚는 곳에 대며 모자란 길이만큼 둥글게 휨
-    idleDirection(idle, -1, -swing, sitAmount, RIGHT_SHOULDER_JOINT);
+  // 평소에는 곧고, 시연 중에는 어깨를 옮기고 손을 짚는 곳에 대며 모자란 길이만큼 둥글게 휨
+  const moveArm = (side: Side, bones: ArmBones, rest: Vec3, idle: Vec3, from: BodySpot, to: BodySpot, blend: number) => {
+    const { shoulder, gestureShoulder, gestureHand, pole, hand, points } = work;
+    const pray = prayWeight(from, to, blend) * gestureWeight;
     if (gestureWeight > 0) {
-      const motion = gesture ? handAt(gesture.kind, gesture.seconds) : null;
-      const fromSpot = motion?.from ?? "REST";
-      const toSpot = motion?.to ?? "REST";
-      const blend = smoothstep(motion?.blend ?? 0);
-      gestureArm(fromSpot, toSpot, blend, gestureShoulder, gestureHand);
-      mix(spot, BODY_LANDMARKS[fromSpot], BODY_LANDMARKS[toSpot], blend);
-      for (let i = 0; i < 3; i++) hand[i] = RIGHT_SHOULDER_JOINT[i] + idle[i] * ARM_LENGTH;
+      gestureArm(from, to, blend, gestureShoulder, gestureHand, side);
+      for (let i = 0; i < 3; i++) hand[i] = rest[i] + idle[i] * ARM_LENGTH;
       mix(hand, hand, gestureHand, gestureWeight);
-      mix(shoulder, RIGHT_SHOULDER_JOINT, gestureShoulder, gestureWeight);
-      bendArm(shoulder, hand, elbowPole(hand, pole), points);
+      mix(shoulder, rest, gestureShoulder, gestureWeight);
+      bendArm(shoulder, hand, elbowPole(hand, pole, side, pray), points);
     } else {
-      straightArm(RIGHT_SHOULDER_JOINT, idle, points);
+      straightArm(rest, idle, points);
     }
-    placeArm(right, RIGHT_SHOULDER_JOINT, points);
+    placeArm(bones, rest, points, pray);
+  };
+
+  const animateArms = () => {
+    const { idle, spot, points } = work;
+    const swing = Math.sin(stridePhase) * stride("arm") * (1 - sitAmount);
+    const motion = gesture ? handAt(gesture.kind, gesture.seconds) : null;
+    const from = motion?.from ?? "REST";
+    const to = motion?.to ?? "REST";
+    const blend = smoothstep(motion?.blend ?? 0);
+
+    // 왼팔은 합장 때만 휨. 시연 중에는 흔들지 않음
+    idleDirection(idle, 1, swing * (1 - gestureWeight), sitAmount, LEFT_SHOULDER_JOINT);
+    moveArm("L", left, LEFT_SHOULDER_JOINT, idle, from, to, blend);
+
+    idleDirection(idle, -1, -swing, sitAmount, RIGHT_SHOULDER_JOINT);
+    moveArm("R", right, RIGHT_SHOULDER_JOINT, idle, from, to, blend);
+    mix(spot, BODY_LANDMARKS[from], BODY_LANDMARKS[to], blend);
 
     reachShown = gestureWeight > 0;
     if (reachShown) {

@@ -85,7 +85,15 @@ const strokes = Object.fromEntries(
       [`${part}_RIGHT`, touching(body, at[0] - across, at[1])],
     ];
   }),
-) as Record<Exclude<BodySpot, "REST" | "CHEST_OUT" | "LEFT_SHOULDER" | "RIGHT_SHOULDER">, Vec3>;
+) as Record<Exclude<BodySpot, "REST" | "CHEST_OUT" | "LEFT_SHOULDER" | "RIGHT_SHOULDER" | "PRAY">, Vec3>;
+
+// 합장. 두 손 공이 가슴 가운데 앞에서 맞닿고(오른손 기준, 왼손은 x를 뒤집음), 가슴 옷 겉면에서 PRAY.ahead만큼 떨어짐
+export const PRAY = { y: 0.63, gap: 0.002, ahead: 0.09 };
+const prayHand = (): Vec3 => {
+  const x = -(HAND_RADIUS + PRAY.gap / 2);
+  const { point } = frontSurface(torso, x, PRAY.y);
+  return [x, PRAY.y, point[2] + CLOTH_THICKNESS + HAND_RADIUS + PRAY.ahead];
+};
 
 // 선 자세의 발 가운데 기준 손 가운데 좌표
 export const BODY_LANDMARKS: Record<BodySpot, Vec3> = {
@@ -98,10 +106,11 @@ export const BODY_LANDMARKS: Record<BodySpot, Vec3> = {
   CHEST_OUT: [-0.05, 0.58, 0.36],
   LEFT_SHOULDER: touching(torso, SHOULDER.x, SHOULDER.y),
   RIGHT_SHOULDER: touching(torso, -SHOULDER.x, SHOULDER.y),
+  PRAY: prayHand(),
   ...strokes,
 };
 
-// 손이 몸에 닿는 곳. 손이 머무는 곳과 가슴 치기 준비 자리는 뺌
+// 손이 몸에 닿는 곳. 손이 머무는 곳, 가슴 치기 준비 자리, 합장은 뺌
 export const TOUCH_SPOTS = (Object.keys(BODY_LANDMARKS) as BodySpot[]).filter(
-  (spot) => spot !== "REST" && spot !== "CHEST_OUT",
+  (spot) => spot !== "REST" && spot !== "CHEST_OUT" && spot !== "PRAY",
 );

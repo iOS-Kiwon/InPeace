@@ -2,6 +2,14 @@ import { ARM_BEND_RADIUS, ARM_LENGTH, ARM_SEGMENTS, BODY_LANDMARKS, RAISED_RIGHT
 import type { BodySpot } from "./massScript";
 
 export type Vec3 = [number, number, number];
+export type Side = "R" | "L";
+
+// 왼손은 합장 때만 오른손과 마주 오고 나머지 동안은 몸 옆에 내림
+const leftSpot = (spot: BodySpot): BodySpot => (spot === "PRAY" ? "PRAY" : "REST");
+const mirrorX = (out: Vec3, side: Side): Vec3 => {
+  if (side === "L") out[0] = -out[0];
+  return out;
+};
 
 // 쉬는 어깨(0)에서 든 어깨(1)까지 옮기는 정도. 손이 그 자리에 닿을 만큼 어깨가 가깝고, 팔이 머리·몸통을 뚫지 않는 값
 function shrugOf(spot: BodySpot): number {
@@ -9,12 +17,14 @@ function shrugOf(spot: BodySpot): number {
   if (spot.startsWith("LIPS")) return 0.5;
   if (spot.startsWith("CHEST")) return 0.2;
   if (spot === "LEFT_SHOULDER") return 1;
+  if (spot === "PRAY") return 0.45;
   return 0;
 }
 
 // 오른팔이 휘는 쪽. 얼굴을 짚을 때는 바깥, 몸통을 짚을 때는 아래·앞
 const HEAD_POLE: Vec3 = [-1, 0, 0.6];
 const CHEST_POLE: Vec3 = [-1, -0.6, 0.8];
+const PRAY_POLE: Vec3 = [0.15, -1, 0.2];
 const POLE_BLEND = { from: 0.62, to: 0.87 };
 // 휘는 원호 반지름은 어깨-손 거리의 이 몫을 넘지 않음
 const BEND_RADIUS_SHARE = 0.47;
@@ -44,9 +54,16 @@ function normalize(out: Vec3): Vec3 {
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
-// 손 높이에 따라 휘는 쪽을 이어서 바꿔 동작 중 팔이 튀지 않음
-export function elbowPole(hand: Vec3, out: Vec3 = [0, 0, 0]): Vec3 {
-  return mixInto(out, CHEST_POLE, HEAD_POLE, smoothstep((hand[1] - POLE_BLEND.from) / (POLE_BLEND.to - POLE_BLEND.from)));
+// 손 높이에 따라 휘는 쪽을 이어서 바꿔 동작 중 팔이 튀지 않음. 합장에 가까울수록(pray 0~1) 팔꿈치를 아래로 모음. 왼팔은 좌우를 뒤집음
+export function elbowPole(hand: Vec3, out: Vec3 = [0, 0, 0], side: Side = "R", pray = 0): Vec3 {
+  mixInto(out, CHEST_POLE, HEAD_POLE, smoothstep((hand[1] - POLE_BLEND.from) / (POLE_BLEND.to - POLE_BLEND.from)));
+  mixInto(out, out, PRAY_POLE, Math.sqrt(pray));
+  return mirrorX(out, side);
+}
+
+// 합장으로 가거나 내리는 중 합장 쪽에 가까운 정도. 0이면 합장과 상관없는 자세
+export function prayWeight(from: BodySpot, to: BodySpot, blend: number): number {
+  return (to === "PRAY" ? blend : 0) + (from === "PRAY" ? 1 - blend : 0);
 }
 
 // blend 0이면 from, 1이면 to. 그 사이는 몸 앞으로 휘어 감
@@ -71,14 +88,17 @@ function clampReach(shoulder: Vec3, hand: Vec3): Vec3 {
   return hand;
 }
 
-// 그 짚는 곳에 닿는 오른쪽 어깨 자리와 손 가운데
-export function aimArm(spot: BodySpot, shoulder: Vec3, hand: Vec3): void {
-  mixInto(shoulder, RIGHT_SHOULDER_JOINT, RAISED_RIGHT_SHOULDER, shrugOf(spot));
-  const target = BODY_LANDMARKS[spot];
+// 그 짚는 곳에 닿는 어깨 자리와 손 가운데. 왼팔은 오른팔 자리를 좌우로 뒤집음
+export function aimArm(spot: BodySpot, shoulder: Vec3, hand: Vec3, side: Side = "R"): void {
+  const own = side === "R" ? spot : leftSpot(spot);
+  mixInto(shoulder, RIGHT_SHOULDER_JOINT, RAISED_RIGHT_SHOULDER, shrugOf(own));
+  const target = BODY_LANDMARKS[own];
   hand[0] = target[0];
   hand[1] = target[1];
   hand[2] = target[2];
   clampReach(shoulder, hand);
+  mirrorX(shoulder, side);
+  mirrorX(hand, side);
 }
 
 const scratch = {
@@ -98,17 +118,40 @@ const scratch = {
   w: [0, 0, 0] as Vec3,
 };
 
-// 짚는 곳 from에서 to로 옮기는 중(blend 0~1)의 오른쪽 어깨 자리와 손 가운데
+// 짚는 곳 from에서 to로 옮기는 중(blend 0~1)의 어깨 자리와 손 가운데
 // 어깨는 앞으로 옮길 때 먼저, 되돌릴 때 나중에 움직여 팔이 내려오는 동안 얼굴·가슴을 스치지 않음
 // 매 프레임 사람마다 부르므로 넘긴 배열에 담고 새 객체를 만들지 않음
-export function gestureArm(from: BodySpot, to: BodySpot, blend: number, shoulder: Vec3, hand: Vec3): void {
+export function gestureArm(from: BodySpot, to: BodySpot, blend: number, shoulder: Vec3, hand: Vec3, side: Side = "R"): void {
   const { fromShoulder, toShoulder, fromHand, toHand } = scratch;
-  aimArm(from, fromShoulder, fromHand);
-  aimArm(to, toShoulder, toHand);
+  aimArm(from, fromShoulder, fromHand, side);
+  aimArm(to, toShoulder, toHand, side);
   const back = toShoulder[2] < fromShoulder[2];
   mixInto(shoulder, fromShoulder, toShoulder, back ? blend * blend : 1 - (1 - blend) * (1 - blend));
-  handPath(fromHand, toHand, blend, hand);
+  if (from === "PRAY" || to === "PRAY") swingPath(shoulder, fromShoulder, fromHand, toShoulder, toHand, blend, hand);
+  else handPath(fromHand, toHand, blend, hand);
   clampReach(shoulder, hand);
+}
+
+// 어깨에서 손으로 가는 방향을 돌리며 거리는 서서히 바꿈. 팔이 거의 곧은 채 앞으로 돌아와 끝에서만 휘므로 팔꿈치가 옆으로 벌어지지 않음
+function swingPath(shoulder: Vec3, fromShoulder: Vec3, fromHand: Vec3, toShoulder: Vec3, toHand: Vec3, blend: number, out: Vec3): Vec3 {
+  const { e1, e2 } = scratch;
+  for (let i = 0; i < 3; i++) {
+    e1[i] = fromHand[i] - fromShoulder[i];
+    e2[i] = toHand[i] - toShoulder[i];
+  }
+  const fromLength = Math.hypot(e1[0], e1[1], e1[2]);
+  const toLength = Math.hypot(e2[0], e2[1], e2[2]);
+  normalize(e1);
+  normalize(e2);
+  const angle = Math.acos(Math.min(1, Math.max(-1, dot(e1, e2))));
+  const sin = Math.sin(angle);
+  const a = sin < 1e-6 ? 1 - blend : Math.sin((1 - blend) * angle) / sin;
+  const b = sin < 1e-6 ? blend : Math.sin(blend * angle) / sin;
+  // 팔을 펼 때는 일찍, 접을 때는 늦게 길이를 바꿔 옮기는 동안 거의 곧은 팔
+  const stretch = toLength > fromLength ? 1 - (1 - blend) ** 3 : blend ** 3;
+  const length = fromLength + (toLength - fromLength) * stretch;
+  for (let i = 0; i < 3; i++) out[i] = shoulder[i] + (e1[i] * a + e2[i] * b) * length;
+  return out;
 }
 
 // 팔 길이를 지키며 어깨에서 손까지 잇는 관의 가운데 선. 손이 팔 길이보다 가까우면 pole 쪽으로 둥글게 휨

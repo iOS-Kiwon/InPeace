@@ -8,7 +8,7 @@ import {
   totalMassSeconds,
   type MassState,
 } from "./massDirector";
-import { SCENES, gestureSeconds, handAt, type BodySpot, type GestureKind } from "./massScript";
+import { GESTURE_KEYFRAMES, SCENES, gestureSeconds, handAt, type BodySpot, type GestureKind } from "./massScript";
 
 const STEP = 1 / 30;
 
@@ -101,14 +101,20 @@ function spotsVisited(kind: GestureKind): BodySpot[] {
 }
 
 describe("몸동작 순서", () => {
-  it("성호: 이마, 가슴, 왼쪽 어깨, 오른쪽 어깨", () => {
+  it("성호: 이마, 가슴, 왼쪽 어깨, 오른쪽 어깨 뒤 합장", () => {
     expect(spotsVisited("SIGN_OF_CROSS")).toEqual([
       "FOREHEAD",
       "CHEST",
       "LEFT_SHOULDER",
       "RIGHT_SHOULDER",
+      "PRAY",
       "REST",
     ]);
+  });
+
+  it("합장은 약 1초 멈춤", () => {
+    const frames = GESTURE_KEYFRAMES.SIGN_OF_CROSS.filter((frame) => frame.spot === "PRAY");
+    expect(frames[frames.length - 1].at - frames[0].at).toBeCloseTo(1, 1);
   });
 
   it("가슴 치기: 가슴을 세 번", () => {
