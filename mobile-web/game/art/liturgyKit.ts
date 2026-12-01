@@ -45,13 +45,63 @@ export function altar(width: number, depth: number, height: number): ToyPiece[] 
     part.box("gold", [0.2, 0.06, 0.03], [0, body * 0.62 + 0.06, front + 0.05], 0.015),
   ];
   for (const side of [-1, 1]) {
-    const x = side * (width / 2 - 0.22);
-    pieces.push(
-      part.piece({ shape: "CYLINDER", radius: 0.075, height: 0.04, segments: 14 }, "gold", [x, height + 0.02, 0]),
-      part.piece({ shape: "CYLINDER", radius: 0.04, height: 0.26, segments: 12 }, "white", [x, height + 0.17, 0]),
-      part.ball("yellow", 0.035, [x, height + 0.345, 0], [1, 1.5, 1], { shadow: false }),
-    );
+    CANDLES.forEach(({ inset, height: tall }) => pieces.push(...candle(side * (width / 2 - inset), height, -depth * 0.22, tall)));
   }
+  return pieces;
+}
+
+// 제대 양쪽 끝에 셋씩. 바깥에서 안쪽으로 갈수록 키가 큼
+export const CANDLES = [
+  { inset: 0.14, height: 0.22 },
+  { inset: 0.31, height: 0.27 },
+  { inset: 0.48, height: 0.32 },
+];
+const CANDLE = { base: 0.065, foot: 0.04, radius: 0.035, flame: 0.03 };
+
+// 받침 바닥이 y에 닿음
+function candle(x: number, y: number, z: number, height: number): ToyPiece[] {
+  const { base, foot, radius, flame } = CANDLE;
+  return [
+    part.piece({ shape: "CYLINDER", radius: base, height: foot, segments: 14 }, "gold", [x, y + foot / 2, z]),
+    part.piece({ shape: "CYLINDER", radius, height, segments: 12 }, "white", [x, y + foot + height / 2, z]),
+    part.ball("yellow", flame, [x, y + foot + height + flame * 1.3, z], [1, 1.5, 1], { shadow: false }),
+  ];
+}
+
+// 받침대 위 끝은 앉은 신자 눈에서 제대 너머로 보이는 높이. 꼭대기 십자까지 십자고상 아래 끝보다 낮음
+export const TABERNACLE = { stand: 0.95, width: 0.52, height: 0.36, depth: 0.32, roof: 0.1, cross: 0.08 };
+// 빨간 유리는 제대 위 촛불 줄보다 높아 앉은 자리에서도 촛대에 가리지 않음
+export const SANCTUARY_LAMP = { x: 0.52, pole: 1.25, cup: 0.105, glass: 0.16, flame: 0.042 };
+
+// 바닥 가운데가 원점, 앞(신자 쪽)은 +z. 받침대 위 금색 집 모양 함과 그 오른쪽(+x) 바닥에 선 감실등
+export function tabernacle(depth: number): ToyPiece[] {
+  const { stand, width, height, depth: deep, roof, cross } = TABERNACLE;
+  const boxTop = stand + height;
+  const pieces = [
+    part.box("white", [width + 0.14, stand, Math.min(depth, deep + 0.14)], [0, stand / 2, 0], 0.04),
+    part.box("wallShade", [width + 0.2, 0.05, Math.min(depth, deep + 0.2)], [0, stand - 0.025, 0], 0.02),
+    part.box("gold", [width, height, deep], [0, stand + height / 2, 0], 0.035),
+    // 문 두 짝과 가운데 십자
+    part.box("yellow", [width * 0.7, height * 0.72, 0.02], [0, stand + height * 0.47, deep / 2 + 0.01], 0.01),
+    part.box("gold", [0.025, height * 0.4, 0.02], [0, stand + height * 0.5, deep / 2 + 0.025], 0.008),
+    part.box("gold", [0.1, 0.025, 0.02], [0, stand + height * 0.58, deep / 2 + 0.025], 0.008),
+    part.piece(
+      { shape: "CONE", radius: (width / 2 + 0.03) * Math.SQRT2, height: roof, segments: 4, spin: Math.PI / 4, scale: [1, 1, (deep / 2 + 0.03) / (width / 2 + 0.03)] },
+      "gold",
+      [0, boxTop + roof / 2, 0],
+    ),
+    part.box("gold", [0.025, cross, 0.025], [0, boxTop + roof + cross / 2 - 0.01, 0], 0.008),
+    part.box("gold", [0.07, 0.025, 0.025], [0, boxTop + roof + cross * 0.62, 0], 0.008),
+  ];
+  const { x, pole, cup, glass, flame } = SANCTUARY_LAMP;
+  pieces.push(
+    part.piece({ shape: "CYLINDER", radius: 0.09, height: 0.04, segments: 14 }, "gold", [x, 0.02, 0]),
+    part.piece({ shape: "CYLINDER", radius: 0.02, height: pole - 0.04, segments: 8 }, "gold", [x, 0.04 + (pole - 0.04) / 2, 0]),
+    part.piece({ shape: "CYLINDER", radius: cup * 0.6, top: cup, height: 0.03, segments: 12 }, "gold", [x, pole + 0.015, 0]),
+    // 빨간 유리 안에 켜진 불. 실제 빛 대신 밝은 노란 불꽃으로 보임
+    part.piece({ shape: "CYLINDER", radius: cup * 0.85, top: cup, height: glass, segments: 14 }, "red", [x, pole + 0.03 + glass / 2, 0]),
+    part.ball("yellow", flame, [x, pole + 0.03 + glass + flame * 0.7, 0], [1, 1.5, 1], { shadow: false }),
+  );
   return pieces;
 }
 

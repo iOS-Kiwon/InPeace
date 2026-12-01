@@ -19,7 +19,8 @@ export type PropKind =
   | "ALTAR"
   | "AMBO"
   | "PRIEST_CHAIR"
-  | "CROSS";
+  | "CROSS"
+  | "TABERNACLE";
 
 export type Prop = {
   id: string;
@@ -176,6 +177,8 @@ const CHURCH: PlaceMap = {
   props: [
     prop("aisle", "AISLE", [0, 2.5], [2, 17], 0.02, false),
     prop("cross", "CROSS", [0, -10.9], [1.4, 0.2], 2.4, false),
+    // 감실은 십자고상 아래 받침대 위. 옆에 감실등
+    prop("tabernacle", "TABERNACLE", [0, -10.4], [1.3, 0.6], 1.54),
     prop("altar", "ALTAR", [0, -7.5], [2.4, 1.1], 0.7),
     prop("ambo", "AMBO", [-2.4, -6.8], [0.8, 0.8], 0.75),
     prop("priest-chair", "PRIEST_CHAIR", [2.4, -9], [0.9, 0.9], 1.3),

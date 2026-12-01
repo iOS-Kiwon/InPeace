@@ -1,6 +1,6 @@
 import { rectOf, type PlaceMap, type Prop, type Rect } from "../worldMap";
 import { STORY_BAND, WINDOW_ROWS, archWindow, maker, roseWindow, type ToyPiece, type Vec3 } from "./courtyardLayout";
-import { CRUCIFIX, PEW, altar, ambo, crucifix, cushion, pew, priestChair } from "./liturgyKit";
+import { CRUCIFIX, PEW, altar, ambo, crucifix, cushion, pew, priestChair, tabernacle } from "./liturgyKit";
 
 type Side = "N" | "S" | "W" | "E";
 
@@ -240,6 +240,8 @@ export function churchPropArt(map: PlaceMap, prop: Prop): ToyPiece[] {
       return [...placed(priestChair(size.x, size.z, height), prop), shadowUnder(prop)];
     case "CROSS":
       return placed(crucifix(size.x, height), prop, apseFront(map));
+    case "TABERNACLE":
+      return [...placed(tabernacle(size.z), prop), shadowUnder(prop, 0.4, 0.16)];
     default:
       return [];
   }
