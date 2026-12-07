@@ -44,11 +44,20 @@ export function altar(width: number, depth: number, height: number): ToyPiece[] 
     part.box("gold", [0.06, 0.3, 0.03], [0, body * 0.62, front + 0.05], 0.015),
     part.box("gold", [0.2, 0.06, 0.03], [0, body * 0.62 + 0.06, front + 0.05], 0.015),
   ];
-  for (const side of [-1, 1]) {
-    CANDLES.forEach(({ inset, height: tall }) => pieces.push(...candle(side * (width / 2 - inset), height, -depth * 0.22, tall)));
-  }
+  for (const { x, z, tall } of altarCandles(width, depth)) pieces.push(...candle(x, height, z, tall));
   return pieces;
 }
+
+function altarCandles(width: number, depth: number) {
+  return [-1, 1].flatMap((side) => CANDLES.map(({ inset, height: tall }) => ({ x: side * (width / 2 - inset), z: -depth * 0.22, tall })));
+}
+
+// 제대 바닥 가운데 기준
+export function candleFlames(width: number, depth: number, height: number): Vec3[] {
+  return altarCandles(width, depth).map(({ x, z, tall }): Vec3 => [x, flameHeight(height, tall), z]);
+}
+
+const flameHeight = (y: number, tall: number) => y + CANDLE.foot + tall + CANDLE.flame * 1.3;
 
 // 제대 양쪽 끝에 셋씩. 바깥에서 안쪽으로 갈수록 키가 큼
 export const CANDLES = [
@@ -64,7 +73,7 @@ function candle(x: number, y: number, z: number, height: number): ToyPiece[] {
   return [
     part.piece({ shape: "CYLINDER", radius: base, height: foot, segments: 14 }, "gold", [x, y + foot / 2, z]),
     part.piece({ shape: "CYLINDER", radius, height, segments: 12 }, "white", [x, y + foot + height / 2, z]),
-    part.ball("yellow", flame, [x, y + foot + height + flame * 1.3, z], [1, 1.5, 1], { shadow: false, finish: "GLOW" }),
+    part.ball("yellow", flame, [x, flameHeight(y, height), z], [1, 1.5, 1], { shadow: false, finish: "GLOW" }),
   ];
 }
 
@@ -100,9 +109,15 @@ export function tabernacle(depth: number): ToyPiece[] {
     part.piece({ shape: "CYLINDER", radius: cup * 0.6, top: cup, height: 0.03, segments: 12 }, "gold", [x, pole + 0.015, 0]),
     // 빨간 유리 안에 켜진 불. 실제 빛 대신 밝은 노란 불꽃으로 보임
     part.piece({ shape: "CYLINDER", radius: cup * 0.85, top: cup, height: glass, segments: 14 }, "red", [x, pole + 0.03 + glass / 2, 0]),
-    part.ball("yellow", flame, [x, pole + 0.03 + glass + flame * 0.7, 0], [1, 1.5, 1], { shadow: false, finish: "GLOW" }),
+    part.ball("yellow", flame, sanctuaryFlame(), [1, 1.5, 1], { shadow: false, finish: "GLOW" }),
   );
   return pieces;
+}
+
+// 감실 바닥 가운데 기준
+export function sanctuaryFlame(): Vec3 {
+  const { x, pole, glass, flame } = SANCTUARY_LAMP;
+  return [x, pole + 0.03 + glass + flame * 0.7, 0];
 }
 
 const DESK = { tilt: 0.28, thickness: 0.05, depth: 0.5 };

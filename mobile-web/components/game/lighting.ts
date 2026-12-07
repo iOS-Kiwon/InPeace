@@ -6,6 +6,7 @@ import {
   NeutralToneMapping,
   VSMShadowMap,
   PMREMGenerator,
+  PointLight,
   SRGBColorSpace,
   type Object3D,
   type Scene,
@@ -31,7 +32,7 @@ type Mood = {
 
 const MOODS: Record<LightMood, Mood> = {
   OUTDOOR: { environment: 0.45, ambient: 1.1, fill: 1.1, sun: 1.9, bounce: 0, from: [-7, 22, 9], reach: 17 },
-  INDOOR: { environment: 0.5, ambient: 1.55, fill: 1.1, sun: 1.6, bounce: 1.1, from: [6, 20, 4], reach: 14 },
+  INDOOR: { environment: 0.5, ambient: 1.35, fill: 0.95, sun: 1.6, bounce: 1.1, from: [6, 20, 4], reach: 14 },
 };
 
 const LIGHT_COLOR = 0xffffff;
@@ -43,7 +44,8 @@ const SHADOW_MAP_SIZE = 1024;
 const SHADOW_RADIUS = 4;
 const ENVIRONMENT_BLUR = 0.04;
 
-export type Lighting = { setMood: (mood: LightMood) => void; dispose: () => void };
+// 성당 연출이 자리와 세기를 정하는 촛불 빛
+export type Lighting = { setMood: (mood: LightMood) => void; candle: PointLight; dispose: () => void };
 
 // 환경광 텍스처를 만드는 데 휴대폰에서 수십 ms가 걸려 무대마다 한 번만 만들고 장소가 바뀌면 세기와 방향만 바꿈
 export function createLighting(scene: Scene, renderer: WebGLRenderer): Lighting {
@@ -71,10 +73,11 @@ export function createLighting(scene: Scene, renderer: WebGLRenderer): Lighting 
   // 흐린 그림자(VSM)는 겉면 얼룩이 적어 조금만 띄움. 많이 띄우면 발밑 그림자가 발에서 떨어짐
   shadow.bias = -0.0005;
   shadow.normalBias = 0.02;
-  // 빛 개수가 바뀌면 셰이더를 다시 만들므로 바깥에서도 세기 0으로 둠
+  // 빛 개수가 바뀌면 셰이더를 다시 만들므로 바깥에서도 세기 0으로 둠. 아래 촛불 빛도 같음
   const bounce = new DirectionalLight(LIGHT_COLOR, 0);
   bounce.position.set(0, -1, 0.4);
-  scene.add(fill, ambient, sun, sun.target, bounce);
+  const candle = new PointLight(LIGHT_COLOR, 0);
+  scene.add(fill, ambient, sun, sun.target, bounce, candle);
 
   const setMood = (mood: LightMood) => {
     const { environment, ambient: ambientStrength, fill: fillStrength, sun: strength, bounce: bounceStrength, from, reach } = MOODS[mood];
@@ -98,8 +101,10 @@ export function createLighting(scene: Scene, renderer: WebGLRenderer): Lighting 
 
   return {
     setMood,
+    candle,
     dispose: () => {
-      scene.remove(fill, ambient, sun, sun.target, bounce);
+      scene.remove(fill, ambient, sun, sun.target, bounce, candle);
+      candle.dispose();
       if (scene.environment === environmentMap.texture) scene.environment = null;
       environmentMap.dispose();
       sun.dispose();

@@ -29,9 +29,10 @@ describe("화질 단계", () => {
     expect(initialQuality({ mobile: false, cores: 0, memory: 0 })).toBe(0);
     expect(initialQuality({ mobile: true, cores: 8, memory: 6 })).toBe(0);
     expect(initialQuality({ mobile: true, cores: 6, memory: 0 })).toBe(0);
-    expect(initialQuality({ mobile: true, cores: 6, memory: 3 })).toBe(1);
-    expect(initialQuality({ mobile: true, cores: 4, memory: 2 })).toBe(1);
-    expect(initialQuality({ mobile: true, cores: 2, memory: 2 })).toBe(2);
+    expect(initialQuality({ mobile: true, cores: 6, memory: 3 })).toBe(2);
+    expect(initialQuality({ mobile: true, cores: 4, memory: 2 })).toBe(2);
+    expect(initialQuality({ mobile: true, cores: 2, memory: 2 })).toBe(3);
+    expect(initialQuality({ mobile: false, cores: 2, memory: 0 })).toBe(2);
   });
 
   it("구석 그늘은 점무늬 테두리 때문에 모든 단계에서 끔", () => {
@@ -75,10 +76,12 @@ describe("화질 단계", () => {
     expect(run(startWatch(last), 60, 100).level).toBe(last);
   });
 
-  it("단계를 내릴 때마다 효과는 줄기만 하고, 끄는 순서는 먼 곳 흐림, 빛 번짐, 픽셀 비율", () => {
+  it("단계를 내릴 때마다 효과는 줄기만 하고, 끄는 순서는 먼지, 먼 곳 흐림, 빛 번짐, 햇살 줄기", () => {
     const turnedOff = (a: Effects, b: Effects) =>
       [
         a.ao > 0 && b.ao === 0 ? "ao" : null,
+        a.dust && !b.dust ? "dust" : null,
+        a.shafts && !b.shafts ? "shafts" : null,
         a.miniature && !b.miniature ? "miniature" : null,
         a.bloom > 0 && b.bloom === 0 ? "bloom" : null,
       ].filter(Boolean);
@@ -89,10 +92,15 @@ describe("화질 단계", () => {
       expect(b.ao, `${level}`).toBeLessThanOrEqual(a.ao);
       expect(b.bloom, `${level}`).toBeLessThanOrEqual(a.bloom);
       expect(Number(b.miniature), `${level}`).toBeLessThanOrEqual(Number(a.miniature));
+      expect(Number(b.shafts), `${level}`).toBeLessThanOrEqual(Number(a.shafts));
+      expect(Number(b.dust), `${level}`).toBeLessThanOrEqual(Number(a.dust));
+      // 먼지는 햇살 줄기 속에서만 보임
+      expect(!b.dust || b.shafts, `${level}`).toBe(true);
       order.push(...(turnedOff(a, b) as string[]));
     }
-    expect(order).toEqual(["miniature", "bloom"]);
-    expect(QUALITY_LEVELS[last]).toEqual({ pixelRatio: 1, ao: 0, bloom: 0, miniature: false });
+    expect(order).toEqual(["dust", "miniature", "bloom", "shafts"]);
+    expect(QUALITY_LEVELS[0]).toMatchObject({ shafts: true, dust: true });
+    expect(QUALITY_LEVELS[last]).toEqual({ pixelRatio: 1, ao: 0, bloom: 0, miniature: false, shafts: false, dust: false });
   });
 
   it("먼 곳 흐림은 뒤따라가는 3인칭에서만. 1인칭 미사 화면과 시연에서는 끔", () => {

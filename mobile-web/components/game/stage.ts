@@ -23,6 +23,7 @@ import { createCameraRig, type CameraSubject } from "./cameraRig";
 import { PLAYER_LOOK } from "@/game/art/looks";
 import { createCharacterView } from "./characterView";
 import { createCrowdView, type HandReach } from "./crowdView";
+import { createChurchAmbience, type ChurchAmbience } from "./churchAmbience";
 import { createLighting } from "./lighting";
 import type { ModelLibrary } from "./modelLibrary";
 import { PALETTE } from "./palette";
@@ -129,6 +130,8 @@ export function createStage(container: HTMLElement, library: ModelLibrary): Stag
   scene.add(marker);
 
   const lighting = createLighting(scene, renderer);
+  const gl = renderer.getContext();
+  const maxPointPixels = (gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE) as Float32Array)[1];
   const post = createPostEffects(renderer, scene, camera);
   let watch = startWatch(
     initialQuality({
@@ -141,7 +144,9 @@ export function createStage(container: HTMLElement, library: ModelLibrary): Stag
   let measure = false;
   let shownEffects: Effects | null = null;
   let placeView: PlaceView | null = null;
+  let ambience: ChurchAmbience | null = null;
   let shownPlace: PlaceId | null = null;
+  let viewHeight = 1;
 
   const placeCharacter = (place: PlaceId, position: Vec2, facing: Vec2) => {
     subject.position = position;
@@ -150,7 +155,14 @@ export function createStage(container: HTMLElement, library: ModelLibrary): Stag
     if (place === shownPlace) return;
 
     placeView?.dispose();
+    ambience?.dispose();
     placeView = createPlaceView(WORLD[place]);
+    ambience = WORLD[place].walled ? createChurchAmbience(WORLD[place], lighting.candle, maxPointPixels) : null;
+    if (ambience) {
+      if (shownEffects) ambience.apply(shownEffects);
+      ambience.setViewHeight(viewHeight);
+      scene.add(ambience.group);
+    }
     watch = holdWatch(watch);
     lighting.setMood(WORLD[place].walled ? "INDOOR" : "OUTDOOR");
     shownPlace = place;
@@ -193,6 +205,8 @@ export function createStage(container: HTMLElement, library: ModelLibrary): Stag
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(width, height, false);
     post.setSize(width, height, pixelRatio);
+    viewHeight = height * pixelRatio;
+    ambience?.setViewHeight(viewHeight);
     camera.aspect = width / height;
     subject.aspect = camera.aspect;
     camera.updateProjectionMatrix();
@@ -206,6 +220,7 @@ export function createStage(container: HTMLElement, library: ModelLibrary): Stag
     const ratioChanged = shownEffects?.pixelRatio !== next.pixelRatio;
     shownEffects = next;
     post.apply(next);
+    ambience?.apply(next);
     if (ratioChanged) resize();
   };
   applyEffects();
@@ -282,6 +297,7 @@ export function createStage(container: HTMLElement, library: ModelLibrary): Stag
     for (const callback of frameCallbacks) callback(delta);
     character.animate(delta);
     crowd.animate(delta);
+    ambience?.animate(delta);
     cameraRig.update(subject, delta);
     const seen = cameraRig.progress();
     const hideFrom = seen.from === "GESTURE_THIRD_PERSON" ? HIDE_BODY_FROM_DEMO : HIDE_BODY_FROM;
@@ -348,6 +364,7 @@ export function createStage(container: HTMLElement, library: ModelLibrary): Stag
       resizeObserver.disconnect();
       window.removeEventListener("resize", resize);
       placeView?.dispose();
+      ambience?.dispose();
       post.dispose();
       lighting.dispose();
       character.dispose();
