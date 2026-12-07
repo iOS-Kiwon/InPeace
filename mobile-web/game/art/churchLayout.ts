@@ -120,7 +120,7 @@ function ceilingPieces(map: PlaceMap): ToyPiece[] {
   const cx = (floor.minX + floor.maxX) / 2;
   const cz = (floor.minZ + floor.maxZ) / 2;
   const pieces = [
-    part.box("pathStone", [width + wall * 2, 0.2, depth + wall * 2], [cx, ceiling + 0.1, cz], 0.05, { finish: "MATTE", ...unpicked }),
+    part.box("wallShade", [width + wall * 2, 0.2, depth + wall * 2], [cx, ceiling + 0.1, cz], 0.05, unpicked),
   ];
   for (const z of pillars) {
     pieces.push(part.box("white", [width, 0.3, 0.32], [cx, ceiling - 0.15, z], 0.1, unpicked));

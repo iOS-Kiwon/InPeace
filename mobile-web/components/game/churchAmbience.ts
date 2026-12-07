@@ -17,6 +17,9 @@ import { candleFlames, sanctuaryFlame } from "@/game/art/liturgyKit";
 import type { Effects } from "@/game/renderQuality";
 import type { PlaceMap } from "@/game/worldMap";
 
+// 줄기, 웅덩이, 빛 무리, 촛불 빛, 먼지 세기에 함께 곱하는 배율. 성당 빛 연출 전체를 한 번에 조절
+export const AMBIENCE_GAIN = 1;
+
 // 해가 드는 동쪽(+x) 위 줄 창에서 서쪽 아래로. 실제 해보다 눕혀 줄기가 길게 보이고, 남쪽으로 살짝 틀어 제대를 비껴감
 // 바닥에 닿는 자리가 중앙 통로 오른쪽 가장자리라 신자석에 가리지 않고 빛 웅덩이가 보임
 // 판은 선 사람 머리보다 높은 곳에서 끝나 신자 얼굴을 바래게 하거나 제대로 가는 시선을 가로지르지 않음. 바닥에는 웅덩이만 남음
@@ -129,8 +132,8 @@ const shaftMaterial = () =>
   new ShaderMaterial({
     uniforms: {
       color: { value: new Color(SHAFT.color) },
-      strength: { value: SHAFT.strength },
-      poolStrength: { value: SHAFT.pool },
+      strength: { value: SHAFT.strength * AMBIENCE_GAIN },
+      poolStrength: { value: SHAFT.pool * AMBIENCE_GAIN },
     },
     vertexShader: /* glsl */ `
       attribute float fade;
@@ -227,7 +230,7 @@ const dustMaterial = () =>
       viewHeight: { value: 1 },
       maxPointPixels: { value: 64 },
       color: { value: new Color(DUST.color) },
-      strength: { value: DUST.strength },
+      strength: { value: DUST.strength * AMBIENCE_GAIN },
     },
     vertexShader: /* glsl */ `
       uniform float time;
@@ -277,7 +280,7 @@ export function churchGlows(map: PlaceMap): Glow[] {
 function haloGeometry(glows: Glow[]): BufferGeometry {
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new Float32BufferAttribute(glows.flatMap(({ at }) => [at.x, at.y, at.z]), 3));
-  geometry.setAttribute("color", new Float32BufferAttribute(glows.flatMap(({ color, strength }) => [color.r * strength, color.g * strength, color.b * strength]), 3));
+  geometry.setAttribute("color", new Float32BufferAttribute(glows.flatMap(({ color, strength }) => [color.r * strength * AMBIENCE_GAIN, color.g * strength * AMBIENCE_GAIN, color.b * strength * AMBIENCE_GAIN]), 3));
   geometry.setAttribute("size", new Float32BufferAttribute(glows.map(({ size }) => size), 1));
   geometry.setAttribute("phase", new Float32BufferAttribute(glows.map((_, i) => i * 2.39), 1));
   return geometry;
@@ -343,7 +346,8 @@ export function createChurchAmbience(map: PlaceMap, glow: PointLight, maxPointPi
   glow.color.set(CANDLE_LIGHT.color);
   glow.distance = CANDLE_LIGHT.distance;
   glow.decay = CANDLE_LIGHT.decay;
-  glow.intensity = candles.length > 0 ? CANDLE_LIGHT.intensity : 0;
+  const candleIntensity = CANDLE_LIGHT.intensity * AMBIENCE_GAIN;
+  glow.intensity = candles.length > 0 ? candleIntensity : 0;
 
   let time = 0;
   return {
@@ -352,7 +356,7 @@ export function createChurchAmbience(map: PlaceMap, glow: PointLight, maxPointPi
       time += deltaSeconds;
       dust.material.uniforms.time.value = time;
       halos.material.uniforms.time.value = time;
-      if (candles.length > 0) glow.intensity = CANDLE_LIGHT.intensity * (1 + 0.06 * Math.sin(time * 8.7) + 0.04 * Math.sin(time * 21.3));
+      if (candles.length > 0) glow.intensity = candleIntensity * (1 + 0.06 * Math.sin(time * 8.7) + 0.04 * Math.sin(time * 21.3));
     },
     apply: (effects) => {
       shafts.visible = effects.shafts;

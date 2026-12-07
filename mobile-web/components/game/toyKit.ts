@@ -11,6 +11,10 @@ import {
   Color,
   DataTexture,
   LinearFilter,
+  LinearMipmapLinearFilter,
+  RGBAFormat,
+  RepeatWrapping,
+  Vector4,
   MeshBasicMaterial,
   MeshToonMaterial,
   Object3D,
@@ -27,6 +31,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { planMerge } from "@/game/art/mergePlan";
 import { TOY_TREE } from "@/game/art/toyTree";
 import { TOON_RAMP, toonRampBytes } from "@/game/art/toonRamp";
+import { PATTERN_OF, PATTERN_SIZE, SURFACE_PATTERNS, patternCenters, surfacePatternBytes, type PatternKind } from "@/game/art/surfacePattern";
 import { TOY_COLORS, type ToyColor } from "./palette";
 
 // GLOW는 빛을 받지 않고 스스로 밝은 불빛. 화면 빛 번짐이 이것만 잡도록 색보다 밝게 칠함
@@ -46,6 +51,11 @@ const SMALL_BALL = 0.2;
 const materials = new Map<string, ToyMaterial>();
 let shadowMaterial: MeshBasicMaterial | null = null;
 let ramp: DataTexture | null = null;
+let pattern: { texture: DataTexture; centers: number[] } | null = null;
+// 멀리 비스듬히 보이는 바닥 무늬가 뭉개지지 않을 만큼. GPU 상한보다 크면 three가 줄임
+const PATTERN_ANISOTROPY = 4;
+// 지평선 가까이 아주 비스듬한 먼 땅은 anisotropy 상한을 넘어 mipmap이 무늬를 다 고르지 못하고 띠가 남으므로 이 거리(m) 사이에서 걷어냄
+const PATTERN_FADE = { from: 24, to: 40 };
 
 // 모든 장난감 재질이 함께 쓰는 명암 단계 텍스처
 function toonRamp(): DataTexture {
@@ -59,15 +69,88 @@ function toonRamp(): DataTexture {
   return ramp;
 }
 
+// 네 가지 결을 RGBA에 하나씩 담은 반복 무늬
+function surfacePattern() {
+  if (!pattern) {
+    const bytes = surfacePatternBytes();
+    const texture = new DataTexture(bytes, PATTERN_SIZE, PATTERN_SIZE, RGBAFormat);
+    texture.wrapS = RepeatWrapping;
+    texture.wrapT = RepeatWrapping;
+    texture.minFilter = LinearMipmapLinearFilter;
+    texture.magFilter = LinearFilter;
+    texture.generateMipmaps = true;
+    texture.anisotropy = PATTERN_ANISOTROPY;
+    texture.needsUpdate = true;
+    pattern = { texture, centers: patternCenters(bytes) };
+  }
+  return pattern;
+}
+
+// 합친 도형에는 UV가 없어 월드 위치를 면이 가장 많이 향한 축의 평면에 비춰 무늬를 읽음
+// 같은 색이면 성당과 마당이 한 재질을 쓰므로 무늬도 재질이 아니라 위치로 정해짐
+function patterned(material: MeshToonMaterial, kind: PatternKind): void {
+  const { channel, meters, amount } = SURFACE_PATTERNS[kind];
+  const { texture, centers } = surfacePattern();
+  const mask = new Vector4(0, 0, 0, 0);
+  mask.setComponent(channel, 1);
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, {
+      patternMap: { value: texture },
+      patternMask: { value: mask },
+      patternScale: { value: 1 / meters },
+      patternAmount: { value: amount },
+      patternCenter: { value: centers[channel] },
+    });
+    shader.vertexShader = shader.vertexShader
+      .replace("void main() {", "varying vec3 vPatternPosition;\nvarying vec3 vPatternNormal;\nvoid main() {")
+      .replace(
+        "#include <project_vertex>",
+        `#include <project_vertex>
+vec4 patternWorld = vec4(transformed, 1.0);
+vec3 patternNormal = objectNormal;
+#ifdef USE_INSTANCING
+patternWorld = instanceMatrix * patternWorld;
+patternNormal = mat3(instanceMatrix) * patternNormal;
+#endif
+vPatternPosition = (modelMatrix * patternWorld).xyz;
+vPatternNormal = mat3(modelMatrix) * patternNormal;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "void main() {",
+        `uniform sampler2D patternMap;
+uniform vec4 patternMask;
+uniform float patternScale;
+uniform float patternAmount;
+uniform float patternCenter;
+varying vec3 vPatternPosition;
+varying vec3 vPatternNormal;
+void main() {`,
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+vec3 patternFacing = abs(vPatternNormal);
+vec2 patternUv = patternFacing.y > max(patternFacing.x, patternFacing.z) ? vPatternPosition.xz : (patternFacing.x > patternFacing.z ? vPatternPosition.zy : vPatternPosition.xy);
+float patternValue = dot(texture2D(patternMap, patternUv * patternScale), patternMask);
+float patternNear = 1.0 - smoothstep(${PATTERN_FADE.from.toFixed(1)}, ${PATTERN_FADE.to.toFixed(1)}, length(vViewPosition));
+diffuseColor.rgb *= 1.0 + patternAmount * patternNear * (patternValue - patternCenter);`,
+      );
+  };
+  material.customProgramCacheKey = () => "toy-pattern";
+}
+
 /** 같은 색과 마감이면 늘 같은 재질 객체. 해제는 disposeToyMaterials로만 */
 export function toyMaterial(color: ToyColor, finish: Finish = "GLOSS"): ToyMaterial {
   const key = `${color}/${finish}`;
   let found = materials.get(key);
   if (!found) {
-    found =
-      finish === "GLOW"
-        ? new MeshBasicMaterial({ color: new Color(TOY_COLORS[color]).multiplyScalar(GLOW_BOOST) })
-        : new MeshToonMaterial({ color: TOY_COLORS[color], gradientMap: toonRamp() });
+    const kind = PATTERN_OF[color];
+    if (finish === "GLOW") found = new MeshBasicMaterial({ color: new Color(TOY_COLORS[color]).multiplyScalar(GLOW_BOOST) });
+    else {
+      found = new MeshToonMaterial({ color: TOY_COLORS[color], gradientMap: toonRamp() });
+      if (kind) patterned(found, kind);
+    }
     found.name = key;
     materials.set(key, found);
   }
@@ -115,6 +198,8 @@ export function disposeToyMaterials(): void {
   shadowMaterial = null;
   ramp?.dispose();
   ramp = null;
+  pattern?.texture.dispose();
+  pattern = null;
 }
 
 export type ToyShapeOptions = { finish?: Finish; castShadow?: boolean };

@@ -1,5 +1,6 @@
 import { DoubleSide, Mesh, MeshBasicMaterial, PointLight, Points, Raycaster, Vector3, type Object3D } from "three";
 import { SEATED_EYE_HEIGHT, STANDING_EYE_HEIGHT } from "@/game/bodyScale";
+import { pewStandSpot } from "@/game/massStaging";
 import { describe, expect, it } from "vitest";
 import { QUALITY_LEVELS } from "@/game/renderQuality";
 import { WORLD } from "@/game/worldMap";
@@ -105,7 +106,8 @@ describe("성당 빛 연출", () => {
     const ray = new Raycaster();
     for (const seat of seats) {
       for (const eye of [SEATED_EYE_HEIGHT, STANDING_EYE_HEIGHT]) {
-        const from = new Vector3(seat.position.x, eye, seat.position.z);
+        const spot = eye === STANDING_EYE_HEIGHT ? pewStandSpot(seat) : seat.position;
+        const from = new Vector3(spot.x, eye, spot.z);
         for (const target of targets) {
           const toward = target.clone().sub(from);
           ray.set(from, toward.clone().normalize());

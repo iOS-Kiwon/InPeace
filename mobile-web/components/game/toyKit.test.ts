@@ -1,4 +1,4 @@
-import { BoxGeometry, Group, InstancedMesh, Mesh, MeshBasicMaterial, MeshToonMaterial, Object3D, Raycaster, Vector3, type BufferGeometry } from "three";
+import { BoxGeometry, Group, InstancedMesh, Mesh, MeshBasicMaterial, MeshToonMaterial, Object3D, Raycaster, ShaderLib, Vector3, Vector4, type BufferGeometry } from "three";
 import { describe, expect, it } from "vitest";
 import { BLOOM } from "./postEffects";
 import {
@@ -193,5 +193,41 @@ describe("재질 나눠 쓰기", () => {
     const before = toyVertexMaterial();
     disposeToyMaterials();
     expect(toyVertexMaterial()).not.toBe(before);
+  });
+});
+
+describe("재질 무늬", () => {
+  const compile = (material: MeshToonMaterial) => {
+    const shader = {
+      uniforms: {} as Record<string, { value: unknown }>,
+      vertexShader: ShaderLib.toon.vertexShader,
+      fragmentShader: ShaderLib.toon.fragmentShader,
+    };
+    material.onBeforeCompile(shader as never, null as never);
+    return shader;
+  };
+
+  it("벽·바닥·잔디·나무 색은 위치로 읽는 무늬를 한 텍스처에서 같이 쓰고, 셰이더는 하나", () => {
+    disposeToyMaterials();
+    const kinds = (["white", "plaza", "pathStone", "grass", "trunk"] as const).map((color) => toyMaterial(color, "MATTE") as MeshToonMaterial);
+    const shaders = kinds.map(compile);
+    for (const [k, shader] of shaders.entries()) {
+      expect(shader.vertexShader, kinds[k].name).toContain("vPatternPosition =");
+      expect(shader.fragmentShader, kinds[k].name).toContain("diffuseColor.rgb *= 1.0 + patternAmount");
+      expect(shader.uniforms.patternMap.value).toBe(shaders[0].uniforms.patternMap.value);
+      expect(kinds[k].customProgramCacheKey()).toBe("toy-pattern");
+      // 무늬 채널 하나만 읽음. 나머지 채널이 섞이면 평균 밝기가 1에서 벗어남
+      expect((shader.uniforms.patternMask.value as Vector4).toArray().sort()).toEqual([0, 0, 0, 1]);
+    }
+    disposeToyMaterials();
+  });
+
+  it("무늬 없는 색과 불빛, 사람 재질은 그대로", () => {
+    disposeToyMaterials();
+    const plain = toyMaterial("red") as MeshToonMaterial;
+    expect(compile(plain).fragmentShader).not.toContain("patternMap");
+    expect(toyMaterial("white", "GLOW")).toBeInstanceOf(MeshBasicMaterial);
+    expect(compile(toyVertexMaterial()).fragmentShader).not.toContain("patternMap");
+    disposeToyMaterials();
   });
 });
