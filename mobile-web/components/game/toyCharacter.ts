@@ -13,14 +13,13 @@ import {
   Vector3,
   type BufferGeometry,
   type Mesh,
-  type MeshStandardMaterial,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Build, Look } from "@/game/art/looks";
 import { HAIR, TOY_BODY, type Triple } from "@/game/art/toyBody";
 import { HAND_RADIUS, frontSurface } from "@/game/bodyScale";
 import type { ToyColor } from "./palette";
-import { ball, capsule, toyMesh, toyVertexMaterial } from "./toyKit";
+import { ball, capsule, toyMesh, toyVertexMaterial, type ToyMaterial } from "./toyKit";
 import { vestmentPieces } from "./vestments";
 
 type Side = "R" | "L";
@@ -252,7 +251,7 @@ function bakePiece({ mesh, bone, pull, chain }: Piece): BufferGeometry {
     if (name !== "position" && name !== "normal") geometry.deleteAttribute(name);
   }
   const count = geometry.getAttribute("position").count;
-  const { r, g, b } = (mesh.material as MeshStandardMaterial).color;
+  const { r, g, b } = (mesh.material as ToyMaterial).color;
   const colors = new Float32Array(count * 3);
   const indices = new Uint16Array(count * 4);
   const weights = new Float32Array(count * 4);

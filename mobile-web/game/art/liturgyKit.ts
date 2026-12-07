@@ -64,7 +64,7 @@ function candle(x: number, y: number, z: number, height: number): ToyPiece[] {
   return [
     part.piece({ shape: "CYLINDER", radius: base, height: foot, segments: 14 }, "gold", [x, y + foot / 2, z]),
     part.piece({ shape: "CYLINDER", radius, height, segments: 12 }, "white", [x, y + foot + height / 2, z]),
-    part.ball("yellow", flame, [x, y + foot + height + flame * 1.3, z], [1, 1.5, 1], { shadow: false }),
+    part.ball("yellow", flame, [x, y + foot + height + flame * 1.3, z], [1, 1.5, 1], { shadow: false, finish: "GLOW" }),
   ];
 }
 
@@ -100,7 +100,7 @@ export function tabernacle(depth: number): ToyPiece[] {
     part.piece({ shape: "CYLINDER", radius: cup * 0.6, top: cup, height: 0.03, segments: 12 }, "gold", [x, pole + 0.015, 0]),
     // 빨간 유리 안에 켜진 불. 실제 빛 대신 밝은 노란 불꽃으로 보임
     part.piece({ shape: "CYLINDER", radius: cup * 0.85, top: cup, height: glass, segments: 14 }, "red", [x, pole + 0.03 + glass / 2, 0]),
-    part.ball("yellow", flame, [x, pole + 0.03 + glass + flame * 0.7, 0], [1, 1.5, 1], { shadow: false }),
+    part.ball("yellow", flame, [x, pole + 0.03 + glass + flame * 0.7, 0], [1, 1.5, 1], { shadow: false, finish: "GLOW" }),
   );
   return pieces;
 }

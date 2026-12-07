@@ -25,7 +25,7 @@ export type ToyPiece = ToyShape & {
   role: ArtRole;
   color: ToyColor;
   position: Vec3;
-  finish?: "MATTE" | "GLOSS";
+  finish?: "MATTE" | "GLOSS" | "GLOW";
   shadow: boolean;
   // false면 탭 광선이 지나감. 천장처럼 그 아래 바닥을 노린 탭을 가로채면 안 되는 조각
   pickable?: false;
@@ -83,7 +83,7 @@ export function pieceBox(piece: ToyPiece): Box {
   }
 }
 
-type PieceOptions = { group?: string | null; role?: ArtRole; shadow?: boolean; finish?: "MATTE" | "GLOSS"; pickable?: false };
+type PieceOptions = { group?: string | null; role?: ArtRole; shadow?: boolean; finish?: "MATTE" | "GLOSS" | "GLOW"; pickable?: false };
 
 export function maker(defaults: Required<Pick<PieceOptions, "group" | "role" | "shadow">>) {
   const piece = (shape: ToyShape, color: ToyColor, position: Vec3, options: PieceOptions = {}): ToyPiece => ({
@@ -195,7 +195,7 @@ export function roseWindow(part: Maker, [x, y, z]: Vec3, scale = 1): ToyPiece[] 
     const color: ToyColor = k % 2 ? "yellow" : "glass";
     pieces.push(part.ball(color, 0.15 * scale, [x + Math.cos(t) * 0.37 * scale, y + Math.sin(t) * 0.37 * scale, z + 0.1], undefined, { shadow: false }));
   }
-  pieces.push(part.ball("yellow", 0.18 * scale, [x, y, z + 0.1], undefined, { shadow: false }));
+  pieces.push(part.ball("yellow", 0.18 * scale, [x, y, z + 0.1], undefined, { shadow: false, finish: "GLOW" }));
   return pieces;
 }
 

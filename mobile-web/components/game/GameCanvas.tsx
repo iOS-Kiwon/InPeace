@@ -208,6 +208,7 @@ export function GameCanvas() {
             timeScale = scale;
           },
           stats: () => stage?.stats() ?? null,
+          tune: (options: { quality?: number | null; measure?: boolean }) => stage?.tune(options),
           hands: () => stage?.handReaches() ?? [],
         },
       });

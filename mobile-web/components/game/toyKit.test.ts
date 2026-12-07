@@ -1,5 +1,6 @@
-import { BoxGeometry, Group, InstancedMesh, Mesh, Object3D, Raycaster, Vector3, type BufferGeometry } from "three";
+import { BoxGeometry, Group, InstancedMesh, Mesh, MeshBasicMaterial, MeshToonMaterial, Object3D, Raycaster, Vector3, type BufferGeometry } from "three";
 import { describe, expect, it } from "vitest";
+import { BLOOM } from "./postEffects";
 import {
   archPanel,
   ball,
@@ -168,15 +169,24 @@ describe("mergeByMaterial", () => {
 });
 
 describe("재질 나눠 쓰기", () => {
-  it("정점 색 재질은 마감마다 하나이고, 색표 재질과 같은 종류·같은 거칠기", () => {
+  it("정점 색 재질은 마감마다 하나이고, 색표 재질과 같은 종류·같은 명암 단계", () => {
     const vertex = toyVertexMaterial();
     expect(toyVertexMaterial("GLOSS")).toBe(vertex);
     expect(toyVertexMaterial("MATTE")).not.toBe(vertex);
     expect(vertex.vertexColors).toBe(true);
     expect(vertex.color.getHex()).toBe(0xffffff);
     expect(vertex.type).toBe(toyMaterial("red").type);
-    expect(vertex.roughness).toBe(toyMaterial("red").roughness);
-    expect(vertex.metalness).toBe(toyMaterial("red").metalness);
+    expect(vertex.gradientMap).not.toBeNull();
+    expect(vertex.gradientMap).toBe((toyMaterial("red") as MeshToonMaterial).gradientMap);
+  });
+
+  it("불빛(GLOW)은 빛을 받지 않는 재질이고 빛 번짐 문턱을 넘음. 나머지는 부드러운 만화 명암", () => {
+    const glow = toyMaterial("yellow", "GLOW");
+    expect(glow).toBeInstanceOf(MeshBasicMaterial);
+    const { r, g, b } = (glow as MeshBasicMaterial).color;
+    expect(0.2126 * r + 0.7152 * g + 0.0722 * b).toBeGreaterThan(BLOOM.threshold);
+    expect(toyMaterial("yellow")).toBeInstanceOf(MeshToonMaterial);
+    expect(toyMaterial("yellow", "GLOW")).toBe(glow);
   });
 
   it("disposeToyMaterials 뒤에는 새 재질을 만듦", () => {

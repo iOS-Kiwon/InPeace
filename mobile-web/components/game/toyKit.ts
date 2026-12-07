@@ -8,9 +8,13 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
+  Color,
+  DataTexture,
+  LinearFilter,
   MeshBasicMaterial,
-  MeshStandardMaterial,
+  MeshToonMaterial,
   Object3D,
+  RedFormat,
   RingGeometry,
   Shape,
   SkinnedMesh,
@@ -22,39 +26,71 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { planMerge } from "@/game/art/mergePlan";
 import { TOY_TREE } from "@/game/art/toyTree";
+import { TOON_RAMP, toonRampBytes } from "@/game/art/toonRamp";
 import { TOY_COLORS, type ToyColor } from "./palette";
 
-export type Finish = "MATTE" | "GLOSS";
+// GLOW는 빛을 받지 않고 스스로 밝은 불빛. 화면 빛 번짐이 이것만 잡도록 색보다 밝게 칠함
+export type Finish = "MATTE" | "GLOSS" | "GLOW";
 type Triple = [number, number, number];
+export type ToyMaterial = MeshToonMaterial | MeshBasicMaterial;
 
-const ROUGHNESS: Record<Finish, number> = { MATTE: 0.8, GLOSS: 0.42 };
+const GLOW_BOOST = 3.2;
+// 캐릭터 테두리 빛. 배경에서 또렷이 떠 보이게 하되 옷 색을 덮지 않을 만큼
+const RIM = { color: 0xfff4e0, strength: 0.32, power: 2.6 };
 const SHADOW_COLOR = 0x1a1f2b;
 const SHADOW_LIFT = 0.012;
 // 이보다 작은 구는 면을 줄여도 티가 안 남
 const SMALL_BALL = 0.2;
 
 // 장소가 바뀌어도 캐릭터와 신자가 같은 재질을 계속 쓰므로 무대 전체가 함께 씀
-const materials = new Map<string, MeshStandardMaterial>();
+const materials = new Map<string, ToyMaterial>();
 let shadowMaterial: MeshBasicMaterial | null = null;
+let ramp: DataTexture | null = null;
+
+// 모든 장난감 재질이 함께 쓰는 명암 단계 텍스처
+function toonRamp(): DataTexture {
+  if (!ramp) {
+    ramp = new DataTexture(toonRampBytes(), TOON_RAMP.size, 1, RedFormat);
+    ramp.minFilter = LinearFilter;
+    ramp.magFilter = LinearFilter;
+    ramp.generateMipmaps = false;
+    ramp.needsUpdate = true;
+  }
+  return ramp;
+}
 
 /** 같은 색과 마감이면 늘 같은 재질 객체. 해제는 disposeToyMaterials로만 */
-export function toyMaterial(color: ToyColor, finish: Finish = "GLOSS"): MeshStandardMaterial {
+export function toyMaterial(color: ToyColor, finish: Finish = "GLOSS"): ToyMaterial {
   const key = `${color}/${finish}`;
   let found = materials.get(key);
   if (!found) {
-    found = new MeshStandardMaterial({ color: TOY_COLORS[color], roughness: ROUGHNESS[finish], metalness: 0 });
+    found =
+      finish === "GLOW"
+        ? new MeshBasicMaterial({ color: new Color(TOY_COLORS[color]).multiplyScalar(GLOW_BOOST) })
+        : new MeshToonMaterial({ color: TOY_COLORS[color], gradientMap: toonRamp() });
     found.name = key;
     materials.set(key, found);
   }
   return found;
 }
 
-/** 색을 정점마다 담은 도형용. 같은 마감이면 늘 같은 재질 객체 */
-export function toyVertexMaterial(finish: Finish = "GLOSS"): MeshStandardMaterial {
+/** 색을 정점마다 담은 도형용(사람). 같은 마감이면 늘 같은 재질 객체. 가장자리에 은은한 테두리 빛 */
+export function toyVertexMaterial(finish: Finish = "GLOSS"): MeshToonMaterial {
   const key = `vertex/${finish}`;
-  let found = materials.get(key);
+  let found = materials.get(key) as MeshToonMaterial | undefined;
   if (!found) {
-    found = new MeshStandardMaterial({ vertexColors: true, roughness: ROUGHNESS[finish], metalness: 0 });
+    found = new MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp() });
+    found.onBeforeCompile = (shader) => {
+      shader.uniforms.rimColor = { value: new Color(RIM.color) };
+      shader.fragmentShader = shader.fragmentShader
+        .replace("void main() {", `uniform vec3 rimColor;\nvoid main() {`)
+        .replace(
+          "#include <opaque_fragment>",
+          `outgoingLight += rimColor * diffuseColor.rgb * ${RIM.strength.toFixed(3)} * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), ${RIM.power.toFixed(2)});
+#include <opaque_fragment>`,
+        );
+    };
+    found.customProgramCacheKey = () => "toy-rim";
     found.name = key;
     materials.set(key, found);
   }
@@ -77,6 +113,8 @@ export function disposeToyMaterials(): void {
   materials.clear();
   shadowMaterial?.dispose();
   shadowMaterial = null;
+  ramp?.dispose();
+  ramp = null;
 }
 
 export type ToyShapeOptions = { finish?: Finish; castShadow?: boolean };
@@ -244,7 +282,7 @@ function isMergeable(node: Object3D): node is Mesh {
 function bakeGeometry(mesh: Mesh, toRoot: Matrix4): BufferGeometry {
   const source = mesh.geometry as BufferGeometry;
   const baked = source.clone();
-  const material = mesh.material as MeshStandardMaterial;
+  const material = mesh.material as MeshBasicMaterial;
   const keep = new Set(["position", "normal", ...(material.vertexColors ? ["color"] : []), ...(material.map ? ["uv"] : [])]);
   for (const name of Object.keys(baked.attributes)) if (!keep.has(name)) baked.deleteAttribute(name);
   if (!baked.getAttribute("normal")) baked.computeVertexNormals();
