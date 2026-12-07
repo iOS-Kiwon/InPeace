@@ -1,4 +1,4 @@
-import { BoxGeometry, Group, InstancedMesh, Mesh, MeshBasicMaterial, MeshToonMaterial, Object3D, Raycaster, ShaderLib, Vector3, Vector4, type BufferGeometry } from "three";
+import { BoxGeometry, Group, InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, MeshToonMaterial, Object3D, Raycaster, ShaderLib, Vector3, Vector4, type BufferGeometry } from "three";
 import { describe, expect, it } from "vitest";
 import { BLOOM } from "./postEffects";
 import {
@@ -169,15 +169,29 @@ describe("mergeByMaterial", () => {
 });
 
 describe("재질 나눠 쓰기", () => {
-  it("정점 색 재질은 마감마다 하나이고, 색표 재질과 같은 종류·같은 명암 단계", () => {
+  it("사람 재질은 마감마다 하나이고, 만화 명암인 건물과 달리 반짝임과 둥근 그늘이 있는 재질", () => {
     const vertex = toyVertexMaterial();
     expect(toyVertexMaterial("GLOSS")).toBe(vertex);
     expect(toyVertexMaterial("MATTE")).not.toBe(vertex);
     expect(vertex.vertexColors).toBe(true);
     expect(vertex.color.getHex()).toBe(0xffffff);
-    expect(vertex.type).toBe(toyMaterial("red").type);
-    expect(vertex.gradientMap).not.toBeNull();
-    expect(vertex.gradientMap).toBe((toyMaterial("red") as MeshToonMaterial).gradientMap);
+    expect(vertex).toBeInstanceOf(MeshStandardMaterial);
+    expect(vertex.metalness).toBe(0);
+    expect(vertex.roughness).toBeLessThan(toyVertexMaterial("MATTE").roughness);
+    expect(toyMaterial("red")).toBeInstanceOf(MeshToonMaterial);
+  });
+
+  it("사람 재질은 장소의 고른 채움 빛을 줄여 받고 가장자리 테두리 빛을 더함", () => {
+    const shader = {
+      uniforms: {} as Record<string, { value: unknown }>,
+      vertexShader: ShaderLib.standard.vertexShader,
+      fragmentShader: ShaderLib.standard.fragmentShader,
+    };
+    toyVertexMaterial().onBeforeCompile(shader as never, null as never);
+    // three가 조각 이름을 바꾸면 교체가 조용히 빠지므로 결과 셰이더로 확인
+    expect(shader.fragmentShader).toMatch(/#include <lights_fragment_begin>\nirradiance \*= 0\.\d+;/);
+    expect(shader.fragmentShader).toContain("outgoingLight += rimColor");
+    expect(shader.uniforms.rimColor).toBeDefined();
   });
 
   it("불빛(GLOW)은 빛을 받지 않는 재질이고 빛 번짐 문턱을 넘음. 나머지는 부드러운 만화 명암", () => {
@@ -227,7 +241,9 @@ describe("재질 무늬", () => {
     const plain = toyMaterial("red") as MeshToonMaterial;
     expect(compile(plain).fragmentShader).not.toContain("patternMap");
     expect(toyMaterial("white", "GLOW")).toBeInstanceOf(MeshBasicMaterial);
-    expect(compile(toyVertexMaterial()).fragmentShader).not.toContain("patternMap");
+    const people = { uniforms: {}, vertexShader: ShaderLib.standard.vertexShader, fragmentShader: ShaderLib.standard.fragmentShader };
+    toyVertexMaterial().onBeforeCompile(people as never, null as never);
+    expect(people.fragmentShader).not.toContain("patternMap");
     disposeToyMaterials();
   });
 });

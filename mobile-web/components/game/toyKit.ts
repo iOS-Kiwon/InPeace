@@ -16,6 +16,7 @@ import {
   RepeatWrapping,
   Vector4,
   MeshBasicMaterial,
+  MeshStandardMaterial,
   MeshToonMaterial,
   Object3D,
   RedFormat,
@@ -40,15 +41,18 @@ type Triple = [number, number, number];
 export type ToyMaterial = MeshToonMaterial | MeshBasicMaterial;
 
 const GLOW_BOOST = 3.2;
+const ROUGHNESS = { MATTE: 0.8, GLOSS: 0.42 };
 // 캐릭터 테두리 빛. 배경에서 또렷이 떠 보이게 하되 옷 색을 덮지 않을 만큼
 const RIM = { color: 0xfff4e0, strength: 0.32, power: 2.6 };
+// 장소의 고른 채움 빛은 만화 명암인 건물에 맞춘 세기라 사람이 다 받으면 둥근 그늘이 사라지므로 이만큼만 받음
+const PEOPLE_FILL = 0.35;
 const SHADOW_COLOR = 0x1a1f2b;
 const SHADOW_LIFT = 0.012;
 // 이보다 작은 구는 면을 줄여도 티가 안 남
 const SMALL_BALL = 0.2;
 
 // 장소가 바뀌어도 캐릭터와 신자가 같은 재질을 계속 쓰므로 무대 전체가 함께 씀
-const materials = new Map<string, ToyMaterial>();
+const materials = new Map<string, ToyMaterial | MeshStandardMaterial>();
 let shadowMaterial: MeshBasicMaterial | null = null;
 let ramp: DataTexture | null = null;
 let pattern: { texture: DataTexture; centers: number[] } | null = null;
@@ -143,7 +147,7 @@ diffuseColor.rgb *= 1.0 + patternAmount * patternNear * (patternValue - patternC
 /** 같은 색과 마감이면 늘 같은 재질 객체. 해제는 disposeToyMaterials로만 */
 export function toyMaterial(color: ToyColor, finish: Finish = "GLOSS"): ToyMaterial {
   const key = `${color}/${finish}`;
-  let found = materials.get(key);
+  let found = materials.get(key) as ToyMaterial | undefined;
   if (!found) {
     const kind = PATTERN_OF[color];
     if (finish === "GLOW") found = new MeshBasicMaterial({ color: new Color(TOY_COLORS[color]).multiplyScalar(GLOW_BOOST) });
@@ -157,16 +161,17 @@ export function toyMaterial(color: ToyColor, finish: Finish = "GLOSS"): ToyMater
   return found;
 }
 
-/** 색을 정점마다 담은 도형용(사람). 같은 마감이면 늘 같은 재질 객체. 가장자리에 은은한 테두리 빛 */
-export function toyVertexMaterial(finish: Finish = "GLOSS"): MeshToonMaterial {
+/** 색을 정점마다 담은 도형용(사람). 같은 마감이면 늘 같은 재질 객체 */
+export function toyVertexMaterial(finish: Exclude<Finish, "GLOW"> = "GLOSS"): MeshStandardMaterial {
   const key = `vertex/${finish}`;
-  let found = materials.get(key) as MeshToonMaterial | undefined;
+  let found = materials.get(key) as MeshStandardMaterial | undefined;
   if (!found) {
-    found = new MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp() });
+    found = new MeshStandardMaterial({ vertexColors: true, roughness: ROUGHNESS[finish], metalness: 0 });
     found.onBeforeCompile = (shader) => {
       shader.uniforms.rimColor = { value: new Color(RIM.color) };
       shader.fragmentShader = shader.fragmentShader
         .replace("void main() {", `uniform vec3 rimColor;\nvoid main() {`)
+        .replace("#include <lights_fragment_begin>", `#include <lights_fragment_begin>\nirradiance *= ${PEOPLE_FILL.toFixed(3)};`)
         .replace(
           "#include <opaque_fragment>",
           `outgoingLight += rimColor * diffuseColor.rgb * ${RIM.strength.toFixed(3)} * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), ${RIM.power.toFixed(2)});
