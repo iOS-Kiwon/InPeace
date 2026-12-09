@@ -411,6 +411,8 @@ const GROUND_BEYOND = 20;
 const GRASS_MARGIN = 0.3;
 const GRASS_FROM_PATH = 0.45;
 const MAT = { height: 0.05, top: 0.04 };
+// 성당 통로와 두 문 매트가 한 색이어야 성당 재질이 마당 재질 안에 듦
+export const CARPET_COLOR: ToyColor = "burgundy";
 
 // 바깥 땅, 앞마당 바닥, 잔디 두 덩이, 길 밖으로 이어지는 돌판, 정문 깔개
 export function courtyardGround(map: PlaceMap): ToyPiece[] {
@@ -442,7 +444,7 @@ export function courtyardGround(map: PlaceMap): ToyPiece[] {
     const attached = facadeProp && Math.abs(area.minZ - rectOf(facadeProp).maxZ) < 1e-6;
     const back = attached ? Math.min(area.minZ, doorFaceOf(facadeProp)) : area.minZ;
     pieces.push(
-      part.box("red", [area.maxX - area.minX, MAT.height, area.maxZ - back], [(area.minX + area.maxX) / 2, MAT.top - MAT.height / 2, (back + area.maxZ) / 2], 0.03),
+      part.box(CARPET_COLOR, [area.maxX - area.minX, MAT.height, area.maxZ - back], [(area.minX + area.maxX) / 2, MAT.top - MAT.height / 2, (back + area.maxZ) / 2], 0.03),
     );
   }
   return pieces;

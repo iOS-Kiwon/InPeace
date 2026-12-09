@@ -16,7 +16,7 @@ export type Look = {
   beard?: true;
 };
 
-export const PLAYER_LOOK: Look = { build: "SLIM", hair: "CROP", hairColor: "hairBlack", shirt: "red", pants: "blue" };
+export const PLAYER_LOOK: Look = { build: "SLIM", hair: "CROP", hairColor: "hairBlack", shirt: "skyBlue", pants: "blue" };
 
 // 소매와 바지까지 장백의 색이라 장백의 아래로 보여도 흰 옷으로 보임
 export const PRIEST_LOOK: Look = {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BODY_RADIUS, CHARACTER_HEIGHT } from "../bodyScale";
 import { WORLD, rectOf, type Rect } from "../worldMap";
-import { courtyardDecor, courtyardGround, pieceBox, propArt, type Box, type ToyPiece } from "./courtyardLayout";
+import { CARPET_COLOR, courtyardDecor, courtyardGround, pieceBox, propArt, type Box, type ToyPiece } from "./courtyardLayout";
 
 const map = WORLD.COURTYARD;
 const TOUCH = 1e-6;
@@ -82,7 +82,7 @@ describe("앞마당 소품 배치", () => {
     );
     for (const piece of onLeaf) expect(piece.color, describePiece(piece)).not.toBe("gold");
 
-    const mat = ground.find((piece) => overlaps(pieceBox(piece), door) && piece.color === "red")!;
+    const mat = ground.find((piece) => overlaps(pieceBox(piece), door) && piece.color === CARPET_COLOR)!;
     expect(pieceBox(mat).min[0]).toBeLessThanOrEqual(door.minX + TOUCH);
     expect(pieceBox(mat).max[0]).toBeGreaterThanOrEqual(door.maxX - TOUCH);
     expect(pieceBox(mat).max[2]).toBeGreaterThanOrEqual(door.maxZ - TOUCH);

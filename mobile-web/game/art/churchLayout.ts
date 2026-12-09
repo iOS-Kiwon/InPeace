@@ -1,5 +1,5 @@
 import { rectOf, type PlaceMap, type Prop, type Rect } from "../worldMap";
-import { STORY_BAND, WINDOW_ROWS, archWindow, maker, roseWindow, type ToyPiece, type Vec3 } from "./courtyardLayout";
+import { CARPET_COLOR, STORY_BAND, WINDOW_ROWS, archWindow, maker, roseWindow, type ToyPiece, type Vec3 } from "./courtyardLayout";
 import { CRUCIFIX, PEW, altar, ambo, crucifix, cushion, pew, priestChair, tabernacle } from "./liturgyKit";
 
 type Side = "N" | "S" | "W" | "E";
@@ -167,7 +167,7 @@ function doors(map: PlaceMap): ToyPiece[] {
   for (const door of map.doors) {
     const area = door.area;
     pieces.push(
-      part.box("red", [area.maxX - area.minX, 0.05, area.maxZ - area.minZ], [(area.minX + area.maxX) / 2, 0.015, (area.minZ + area.maxZ) / 2], 0.03),
+      part.box(CARPET_COLOR, [area.maxX - area.minX, 0.05, area.maxZ - area.minZ], [(area.minX + area.maxX) / 2, 0.015, (area.minZ + area.maxZ) / 2], 0.03),
     );
     if (Math.abs(area.maxZ - map.floor.maxZ) > TOUCH) continue;
     const z = map.floor.maxZ + wall / 2;
@@ -223,7 +223,7 @@ export function churchPropArt(map: PlaceMap, prop: Prop): ToyPiece[] {
   switch (prop.kind) {
     case "AISLE":
       return [
-        { ...part.box("red", [size.x * 0.65, 0.03, size.z], [prop.center.x, 0.012, prop.center.z], 0.015), group: prop.id },
+        { ...part.box(CARPET_COLOR, [size.x * 0.65, 0.03, size.z], [prop.center.x, 0.012, prop.center.z], 0.015), group: prop.id },
       ];
     case "PEW": {
       const seatZ = -PEW.back / 2;

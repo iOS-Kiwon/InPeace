@@ -19,8 +19,10 @@ export const SKY_COLORS = Object.freeze({
 export const ACCENT_COLORS = Object.freeze({
   red: 0xe2483f,
   redDark: 0xc93a33,
+  burgundy: 0x8c2f3c,
   blue: 0x3d6fe0,
   blueDark: 0x2f59bf,
+  skyBlue: 0x6fa8dc,
   glass: 0x9fd2f5,
   gold: 0xf5bf2b,
   yellow: 0xffcc2e,

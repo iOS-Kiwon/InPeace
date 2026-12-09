@@ -6,7 +6,7 @@ import { startMass, stepMass, type MassState } from "../massDirector";
 import { READER_SEAT_ID, actorPoses, pewStandSpot, type ActorPose } from "../massStaging";
 import { WORLD, isWalkable, type PropKind } from "../worldMap";
 import { CHURCH_ROOM, churchArt, churchPropArt, crucifixTop } from "./churchLayout";
-import { pieceBox, type Box, type ToyPiece } from "./courtyardLayout";
+import { CARPET_COLOR, pieceBox, type Box, type ToyPiece } from "./courtyardLayout";
 import { CRUCIFIX } from "./liturgyKit";
 import { TOY_BODY } from "./toyBody";
 
@@ -60,6 +60,17 @@ const eyesOf = (standing: number) =>
   });
 
 describe("성당 안 그림", () => {
+  it("가운데 통로와 문 앞 매트는 마당 문 매트와 같은 카펫 색", () => {
+    expect(artOf("AISLE").map((piece) => piece.color)).toEqual([CARPET_COLOR]);
+    for (const door of church.doors) {
+      const mat = all.find((piece) => {
+        const box = pieceBox(piece);
+        return piece.color === CARPET_COLOR && box.max[1] < 0.1 && box.min[0] <= door.area.minX + 1e-6 && box.max[0] >= door.area.maxX - 1e-6;
+      });
+      expect(mat, door.id).toBeDefined();
+    }
+  });
+
   it("맵의 성당 소품마다 그림이 있고 그 소품 묶음에 담김", () => {
     for (const prop of church.props) {
       const pieces = churchPropArt(church, prop).filter((piece) => piece.shape !== "SHADOW");

@@ -10,6 +10,7 @@ import {
   lookOf,
   type Look,
 } from "./looks";
+import { CARPET_COLOR } from "./courtyardLayout";
 import { HAIR_STYLES } from "./toyBody";
 import { ACCENT_COLORS, BASE_COLORS, BODY_COLORS, DETAIL_COLORS } from "./toyPalette";
 
@@ -48,6 +49,11 @@ describe("사람 모습", () => {
       expect(look.vestment).toBeUndefined();
       for (const other of [PLAYER_LOOK, PRIEST_LOOK, READER_LOOK]) expect(sameLook(look, other)).toBe(false);
     }
+  });
+
+  it("내 캐릭터 웃옷은 다른 사람 웃옷, 성당 카펫과 같은 색 이름이 아님", () => {
+    for (const other of [PRIEST_LOOK, READER_LOOK, ...CONGREGATION_LOOKS]) expect(other.shirt).not.toBe(PLAYER_LOOK.shirt);
+    expect(PLAYER_LOOK.shirt).not.toBe(CARPET_COLOR);
   });
 
   it("수염은 사제만 있고, 사제 머리와 수염은 갈색", () => {
