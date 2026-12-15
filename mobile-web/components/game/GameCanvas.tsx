@@ -43,6 +43,7 @@ function sameHud(a: Hud, b: Hud): boolean {
     a.sitPending === b.sitPending &&
     a.exitHint === b.exitHint &&
     a.mass?.scene === b.mass?.scene &&
+    a.mass?.speaker === b.mass?.speaker &&
     a.mass?.subtitle === b.mass?.subtitle
   );
 }

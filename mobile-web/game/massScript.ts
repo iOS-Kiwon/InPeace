@@ -1,12 +1,15 @@
 export type LiturgyPart = "시작 예식" | "말씀 전례";
 export type Posture = "STAND" | "SIT";
 export type GestureKind = "SIGN_OF_CROSS" | "BREAST_STRIKE" | "SMALL_CROSSES";
+export type Speaker = "사제" | "독서자" | "다 함께";
 export type Station = "ENTRANCE" | "ALTAR_FRONT" | "CHAIR" | "AMBO" | "READER_SEAT";
 export type Leg = { at: number; to: Station };
 
 export type Scene = {
   name: string;
   part: LiturgyPart;
+  speaker: Speaker;
+  // 큰따옴표 안은 신자가 소리 내어 따라 하는 말
   subtitle: string;
   seconds: number;
   posture: Posture;
@@ -112,10 +115,20 @@ export function handAt(
   return { from: "REST", to: "REST", blend: 0 };
 }
 
+export type SubtitlePiece = { text: string; spoken: boolean };
+
+export function subtitlePieces(subtitle: string): SubtitlePiece[] {
+  return subtitle
+    .split('"')
+    .map((text, index) => ({ text, spoken: index % 2 === 1 }))
+    .filter((piece) => piece.text.length > 0);
+}
+
 // 교육용 요약 장면. 실제 전례문을 옮기지 않고 상황만 설명함
 export const SCENES: Scene[] = [
   {
     name: "입당",
+    speaker: "사제",
     part: "시작 예식",
     subtitle: "신자들이 일어서고, 사제가 중앙 통로로 걸어 들어와요",
     seconds: 12,
@@ -126,6 +139,7 @@ export const SCENES: Scene[] = [
   },
   {
     name: "성호와 인사",
+    speaker: "사제",
     part: "시작 예식",
     subtitle: "사제와 함께 성호를 그어요. 성부와 성자와 성령의 이름으로",
     seconds: 9,
@@ -136,6 +150,7 @@ export const SCENES: Scene[] = [
   },
   {
     name: "참회 예식",
+    speaker: "다 함께",
     part: "시작 예식",
     subtitle: "고백 기도를 바치며 \"제 탓이요\" 할 때 가슴을 세 번 쳐요",
     seconds: 9,
@@ -146,6 +161,7 @@ export const SCENES: Scene[] = [
   },
   {
     name: "자비송·대영광송·본기도",
+    speaker: "사제",
     part: "시작 예식",
     subtitle: "주님의 자비를 청하고 하느님을 찬미한 뒤, 사제가 본기도를 바쳐요",
     seconds: 8,
@@ -156,6 +172,7 @@ export const SCENES: Scene[] = [
   },
   {
     name: "독서·화답송",
+    speaker: "독서자",
     part: "말씀 전례",
     subtitle: "모두 앉아요. 독서자가 독서대에서 성경 말씀을 읽고, 시편으로 화답해요",
     seconds: 13,
@@ -169,6 +186,7 @@ export const SCENES: Scene[] = [
   },
   {
     name: "복음 선포",
+    speaker: "사제",
     part: "말씀 전례",
     subtitle: "복음 환호송과 함께 일어서요. 복음을 시작할 때 이마·입술·가슴에 작은 십자를 그어요",
     seconds: 12,
@@ -179,6 +197,7 @@ export const SCENES: Scene[] = [
   },
   {
     name: "강론",
+    speaker: "사제",
     part: "말씀 전례",
     subtitle: "모두 앉아요. 사제가 오늘 말씀의 뜻을 풀어 설명해요",
     seconds: 8,
@@ -189,6 +208,7 @@ export const SCENES: Scene[] = [
   },
   {
     name: "신앙 고백·보편 지향 기도",
+    speaker: "다 함께",
     part: "말씀 전례",
     subtitle: "일어서서 함께 신앙을 고백하고, 교회와 세상과 이웃을 위해 기도해요",
     seconds: 9,

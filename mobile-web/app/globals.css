@@ -14,3 +14,36 @@ body {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
+
+@theme {
+  --animate-hud-fade: hud-fade 0.35s ease-out both;
+  --animate-hud-bob: hud-bob 1.6s ease-in-out infinite;
+  --animate-hud-appear: hud-appear 0.35s ease-out both;
+
+  @keyframes hud-fade {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @keyframes hud-appear {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes hud-bob {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(3px);
+    }
+  }
+}

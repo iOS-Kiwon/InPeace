@@ -14,7 +14,7 @@ import {
   firstPersonGaze,
 } from "./firstPersonView";
 import { startMass, stepMass, type MassState } from "./massDirector";
-import { MASS_END_NOTICE, SCENES, type LiturgyPart } from "./massScript";
+import { MASS_END_NOTICE, SCENES, type LiturgyPart, type Speaker } from "./massScript";
 import {
   actorPoses,
   aisleSpotBeside,
@@ -96,6 +96,7 @@ export type MassHud = {
   scene: string;
   index: number;
   total: number;
+  speaker: Speaker;
   subtitle: string | null;
 };
 
@@ -401,6 +402,7 @@ function massHudOf(session: GameSession): MassHud | null {
     scene: scene.name,
     index: mass.scene + 1,
     total: SCENES.length,
+    speaker: scene.speaker,
     subtitle: mass.leadIn > 0 ? null : scene.subtitle,
   };
 }
